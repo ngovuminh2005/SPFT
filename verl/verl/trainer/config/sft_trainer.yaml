@@ -44,11 +44,20 @@ optim:
   name: adamw
   module: muon
   loss_mode: dft
+  dft_weight_scale: 1.0
   spft:
     lambda: 0.1
     eps: 1e-6
     weight_threshold: 0.0
     reference_cpu_offload: false
+  bpft:  # Tempered Bregman Preference FT (beta_bpft_theory.md); needs a frozen reference model
+    beta: 0.5  # preference temperature, must be 1/m (1 = logistic, 0.5 = square-root)
+    kappa: 1.0  # prior odds
+    chunk_size: 1024  # tokens per full-vocabulary chunk in the fp32 loss/grad computation
+    reference_cpu_offload: false
+  cadft:  # Compatibility-Aware DFT (Zhou et al., 2026): sample weight exp(-beta * max(0, z-scored NLL))
+    beta: 1.0
+    eps: 1e-6
   psft:
     warmup_steps: 10  # Outer batches; constant LR after warmup
     clip_ratio_low: 0.2
@@ -104,6 +113,7 @@ trainer:
   total_training_steps: null
   logger: [ 'console', 'wandb' ]
   seed: 1
+  step_metrics_path: null
   save_freq: -1
   test_freq: -1
   nnodes: 1

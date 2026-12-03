@@ -1,4 +1,5 @@
 # Python and local tooling
+/.prefix/
 __pycache__/
 *.py[cod]
 .cache/
@@ -16,3 +17,11 @@ __pycache__/
 
 # Downloaded binary packages
 *.whl*
+
+# Papers and other PDFs
+*.pdf
+*.PDF
+
+# Slurm job logs and local build metadata
+/logs/
+*.egg-info/

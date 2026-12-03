@@ -13,20 +13,15 @@ so both the driver and Ray workers use the same upstream package.
 Run from `verl/` using the Python environment containing datasets/pyarrow:
 
 ```bash
-python examples/data_preprocess/openr1_psft.py
+bash prepare_numina_psft.sh
 ```
 
-The converter accepts local parquet paths and hosted sources. For the OpenR1
-profile, its defaults are the sources named in upstream's run script:
-`wh-zhu/train_openr1_4k` and `wh-zhu/aime-24`, producing
-`data/openr1_psft/train.parquet` and `test.parquet`. Use
-`--train-source Elliott/Openr1-Math-46k-8192` for the full source corpus; that
-changes the experiment's data size.
-
-The hosted sources fetched for this integration contain 25,395 training rows
-and 960 validation rows; the `4k` repository name is not a row-count guarantee.
+This wraps `examples/data_preprocess/numina_psft.py`, which accepts local
+parquet paths or hosted dataset names via `--train-source`/`--val-source`.
 The converter preserves all rows, including whitespace-only demonstrations,
-and records counts/source fingerprints in `data/openr1_psft/manifest.json`.
+and records counts/source fingerprints in `data/numina_psft/manifest.json`.
+Upstream's own recipe trains Qwen2.5-7B-Instruct on OpenR1; this repository
+keeps only the Numina profile.
 
 The requested Numina schema contains `data_source`, `prompt`, `ability`,
 `reward_model`, and `extra_info` (`question`, `answer`, `split`, `index`).
@@ -56,26 +51,22 @@ PYTHON_BIN=/media/volume/tucnv/SDPO_sigmoid/dft_env/bin/python \
   bash train_psft_numina_1gpu.sh
 ```
 
-The two profiles are selected consistently in all DFT/SPFT/PSFT launcher
-scripts with `DATASET=numina` or `DATASET=openr1`:
+The same Numina profile is used by every DFT/SPFT/BPFT/PSFT launcher:
 
 ```bash
-DATASET=numina bash train_dft_1gpu.sh
-DATASET=openr1 bash train_dft_1gpu.sh
-DATASET=numina bash train_spft_1gpu.sh
-DATASET=openr1 bash train_psft_1gpu.sh
+bash train_dft_1gpu.sh
+bash train_spft_1gpu.sh
+bash train_bpft_1gpu.sh
+bash train_psft_1gpu.sh
 ```
 
-Numina uses Qwen2.5-Math-1.5B and Math500. OpenR1 uses Qwen2.5-7B-Instruct
-and AIME24. `sweep_psft_1gpu.sh` defaults to Numina; `PSFT_DATASET` remains a
-backward-compatible alias.
-The PSFT update remains the vendored upstream implementation in both cases;
-only data paths, model, and topology are changed by the profile wrapper.
+The PSFT update remains the vendored upstream implementation; only data
+paths, model, and topology are changed by the profile wrapper.
 
 The intentional default formatting change is Numina's single user message:
 raw question followed by "Let's think step by step and output the final answer
 within \\boxed{}." To preserve upstream's system/user prompt instead, prepare
-a separate directory with `--prompt-template upstream --local-dir data/openr1_original`.
+a separate directory with `--prompt-template upstream --local-dir data/numina_psft_upstream_prompt`.
 No EOS is appended to demonstrations by the converter; upstream handles
 tokenization, response padding, and masking itself.
 
@@ -129,7 +120,7 @@ environment packages are installed or upgraded by these launchers.
 it is not the entrypoint for this reproduction. `sweep_dft_1gpu.sh` remains DFT.
 
 Every training launcher accepts `EPOCHS`; it takes precedence over
-`TOTAL_EPOCHS`. For example: `DATASET=numina EPOCHS=3 bash sweep_dft_1gpu.sh`.
+`TOTAL_EPOCHS`. For example: `EPOCHS=3 bash sweep_dft_1gpu.sh`.
 
 ## CPU verification
 
@@ -140,7 +131,7 @@ python scripts/check_psft_upstream_runtime.py
 ```
 
 These checks compare launcher arguments against upstream's actual shell script,
-check one-GPU topology changes, and exercise raw/hosted OpenR1 plus validation
+check one-GPU topology changes, and exercise raw chat rows plus validation
 conversion without downloading data or models.
 The runtime check exercises masked unit advantages, clipping gradients, EOS
 masking, and full launcher/Hydra composition. `UPSTREAM_MANIFEST.json` records

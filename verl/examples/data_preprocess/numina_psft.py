@@ -1,4 +1,4 @@
-"""Convert OpenR1/AIME to the Numina parquet schema used in this repository.
+"""Convert Numina CoT / Math500 parquet files to the PSFT parquet schema.
 
 The additional train-only `demonstration` column selects upstream PSFT's
 fixed-demonstration branch. Validation deliberately has no such column.
@@ -54,7 +54,7 @@ def train_row(row, index, template="numina"):
     if not isinstance(answer, str):
         raise ValueError(f"Row {index}: missing string demonstration")
     return {
-        "data_source": row.get("data_source") or "openr1",
+        "data_source": row.get("data_source") or "numina",
         "prompt": prompt_for(question, template),
         "ability": "math",
         "reward_model": row.get("reward_model") or {"style": "rule", "ground_truth": ""},
@@ -83,11 +83,11 @@ def main():
     import datasets
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--train-source", default="wh-zhu/train_openr1_4k")
-    parser.add_argument("--val-source", default="wh-zhu/aime-24")
+    parser.add_argument("--train-source", required=True)
+    parser.add_argument("--val-source", required=True)
     parser.add_argument("--train-split", default="train")
     parser.add_argument("--val-split", default="train")
-    parser.add_argument("--local-dir", type=Path, default=Path("data/openr1_psft"))
+    parser.add_argument("--local-dir", type=Path, default=Path("data/numina_psft"))
     parser.add_argument("--prompt-template", choices=("numina", "upstream"), default="numina")
     parser.add_argument("--train-start", type=int, default=0)
     parser.add_argument("--train-end", type=int, default=0)

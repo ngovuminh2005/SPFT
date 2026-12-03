@@ -5,19 +5,20 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 run_idx="${RUN_IDX_START:-0}"
 spft_save_freq="${SPFT_SAVE_FREQ:-${SAVE_FREQ:--1}}"
 spft_weight_threshold="${SPFT_WEIGHT_THRESHOLD:-0.01}"
-dataset="${DATASET:-numina}"
+dataset="numina"
 source "${script_dir}/dataset_profiles.sh"
 configure_dataset_profile "${script_dir}" "${dataset}"
 dataset="${DATASET}"
-epochs_list="${EPOCHS_LIST:-${EPOCHS:-${TOTAL_EPOCHS:-1}}}"
-MODEL_NAME="${MODEL_NAME:-${DATASET_MODEL_NAME}}"
-# Models: numina=Qwen/Qwen2.5-Math-1.5B; openr1=Qwen/Qwen2.5-7B-Instruct.
+epochs_list="1"
+MODEL_NAME="Qwen/Qwen2.5-Math-1.5B"
+PROJECT_NAME="${PROJECT_NAME:-spft}"
+# Model: numina=Qwen/Qwen2.5-Math-1.5B.
 
 # Baselines: SPFT=AdamW (lr=1e-4, lambda=0.1); DFT=SorenAuxAdam;
 # PSFT=AdamW (lr=1e-6, wd=0.1, clip=0.2/0.28); MBO=projection, Muon lr=8e-4.
 for epochs in ${epochs_list}; do
-for spft_lambda in ${SPFT_LAMBDAS:-0.1}; do
-    for optim_lr in ${OPTIM_LRS:-1e-4}; do
+for spft_lambda in ${SPFT_LAMBDAS:-0.5 1 2}; do
+    for optim_lr in ${OPTIM_LRS:-5e-5}; do
         for weight_decay in ${OPTIM_WEIGHT_DECAYS:-0.01}; do
             run_idx=$((run_idx + 1))
             experiment_name="${dataset}-spft_${run_idx}_${epochs}ep_adamw_lr${optim_lr}_lambda${spft_lambda}"
@@ -30,6 +31,7 @@ for spft_lambda in ${SPFT_LAMBDAS:-0.1}; do
             echo "  SPFT_WEIGHT_THRESHOLD=${spft_weight_threshold}"
             echo "  SAVE_FREQ=${spft_save_freq}"
 
+            PROJECT_NAME="${PROJECT_NAME}" \
             EXPERIMENT_NAME="${experiment_name}" \
             DATASET="${dataset}" \
             MODEL_NAME="${MODEL_NAME}" \

@@ -14,7 +14,7 @@ if [[ -f "${output_dir}/train.parquet" && -f "${output_dir}/test.parquet" && -f 
     echo "Numina PSFT data already exists: ${output_dir}"
     exit 0
 fi
-exec "${python_bin}" "${script_dir}/examples/data_preprocess/openr1_psft.py" \
+exec "${python_bin}" "${script_dir}/examples/data_preprocess/numina_psft.py" \
     --train-source "${train_source}" \
     --val-source "${val_source}" \
     --local-dir "${output_dir}" \

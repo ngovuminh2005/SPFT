@@ -78,11 +78,12 @@ cd DFT
 ### 🔧 Set Up Training Environment
 
 ```bash
-conda create -n DFT python=3.10 -y
-conda activate DFT
+conda create --prefix "$PWD/.prefix/readme" python=3.10 -y
+conda activate "$PWD/.prefix/readme"
 cd verl
 bash scripts/install_vllm_sglang_mcore.sh
 pip install --no-deps -e .
+cd ..
 ```
 
 ## 🚀 Getting Started
@@ -92,23 +93,12 @@ pip install --no-deps -e .
 Run the following commands from the repository root (`DFT/`):
 
 ```bash
-# Download and preprocess both configured datasets
+# Download and preprocess NuminaMath-CoT, Math500 and the PSFT parquet files
 bash verl/prepare_all_datasets.sh
 ```
 
-The profiles and base models are:
-
-| Profile | Base model | Training/evaluation data |
-|---|---|---|
-| `numina` | `Qwen/Qwen2.5-Math-1.5B` | NuminaMath-CoT / Math500 |
-| `openr1` | `Qwen/Qwen2.5-7B-Instruct` | OpenR1 / AIME24 |
-
-Prepare only one profile when needed:
-
-```bash
-DATASETS=numina bash verl/prepare_all_datasets.sh
-DATASETS=openr1 bash verl/prepare_all_datasets.sh
-```
+All launchers use `Qwen/Qwen2.5-Math-1.5B`, trained on NuminaMath-CoT and
+validated on Math500.
 
 The script is safe to rerun and only downloads or converts missing files. The
 Qwen model weights are downloaded automatically by Hugging Face on first use.
@@ -130,53 +120,43 @@ NUMINA_TRAIN_END=100000 bash verl/prepare_all_datasets.sh
 
 ```bash
 # DFT sweep
-DATASET=numina bash verl/sweep_dft_1gpu.sh
+bash verl/sweep_dft_1gpu.sh
 
 # SPFT sweep
-DATASET=numina bash verl/sweep_spft_1gpu.sh
+bash verl/sweep_spft_1gpu.sh
+
+# beta-BPFT sweep (see beta_bpft_theory.md)
+bash verl/sweep_bpft_1gpu.sh
 
 # PSFT sweep
-DATASET=numina bash verl/sweep_psft_1gpu.sh
+bash verl/sweep_psft_1gpu.sh
 
 # MBO sweep
-DATASET=numina bash verl/sweep_mbo_1gpu.sh
+bash verl/sweep_mbo_1gpu.sh
 ```
 
-Use `DATASET=openr1` for the OpenR1 profile. Set `EPOCHS_LIST` to sweep
-multiple epoch values:
+On Slurm, `sbatch verl/sbatch_bpft_1gpu.sh` runs the beta-BPFT sweep on one GPU
+and `MODEL_NAME_OR_PATH=<checkpoint> sbatch verl/sbatch_eval_1gpu.sh` evaluates
+a checkpoint on all DFT math benchmarks.
+
+Set `EPOCHS_LIST` to sweep multiple epoch values:
 
 ```bash
-DATASET=numina EPOCHS_LIST="1 3 5" bash verl/sweep_psft_1gpu.sh
+EPOCHS_LIST="1 3 5" bash verl/sweep_psft_1gpu.sh
 ```
 
-Each sweep uses the model associated with its dataset profile, saves
+Each sweep saves
 checkpoints under `verl/checkpoints/`, and evaluates the latest checkpoint
 automatically. Set `RUN_EVAL=0` to disable automatic evaluation.
 
 ### Sweep Options and Recommended Configurations
 
-Recommended epoch settings:
-
-| Dataset | Recommended epochs | Model |
-|---|---:|---|
-| `numina` | `1` | `Qwen/Qwen2.5-Math-1.5B` |
-| `openr1` | `10` | `Qwen/Qwen2.5-7B-Instruct` |
-
-Run a recommended configuration with:
-
-```bash
-# Numina: one epoch
-DATASET=numina EPOCHS_LIST=1 bash verl/sweep_psft_1gpu.sh
-
-# OpenR1: ten epochs
-DATASET=openr1 EPOCHS_LIST=10 bash verl/sweep_psft_1gpu.sh
-```
+The recommended setting is one epoch (`EPOCHS_LIST=1`, the default).
 
 Common options for all sweeps:
 
 | Option | Purpose |
 |---|---|
-| `DATASET` | `numina` or `openr1` |
 | `EPOCHS_LIST` | Space-separated epoch values, for example `"1 3 5"` |
 | `RUN_EVAL` | `1` to evaluate automatically, `0` to disable |
 | `SAVE_FREQ` | Checkpoint frequency |
@@ -198,7 +178,7 @@ currently defines its sweep values in nested loops inside
 Values can be overridden inline without editing the scripts. For example:
 
 ```bash
-DATASET=numina EPOCHS_LIST="1 3" OPTIM_LRS="5e-7 1e-6" \
+EPOCHS_LIST="1 3" OPTIM_LRS="5e-7 1e-6" \
   bash verl/sweep_psft_1gpu.sh
 ```
 
@@ -224,8 +204,10 @@ OUTPUT_DIR=outputs/eval_results \
 bash verl/eval_dft.sh
 ```
 
-Set `DATASET=numina` or `DATASET=openr1` so the evaluator selects the matching
-evaluation group (`math500` or `aime24`).
+Training launchers and `eval_dft.sh` evaluate on every benchmark reported in
+the papers: `math500;minerva_math;olympiadbench;aime24;amc23`
+(`PAPER_EVAL_GROUPS` in `verl/dataset_profiles.sh`). Override with, e.g.,
+`EVAL_DATA_GROUPS='math500'` for a quick check.
 
 ## Limitations
 Based on our evaluations and community feedback, DFT performs strongly on mathematical tasks with non-deterministic solution trajectories—i.e., those that admit multiple valid reasoning paths. By contrast, its performance is weaker on tasks with a single, well-specified ground-truth answer, particularly when the associated CoT (if exists) is highly constrained and near-deterministic (low-entropy).

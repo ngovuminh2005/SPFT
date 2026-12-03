@@ -5,9 +5,6 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 runtime_dir="${script_dir}/third_party/psft"
 python_bin="${PYTHON_BIN:-python3}"
 source "${script_dir}/dataset_profiles.sh"
-if [[ -z "${DATASET:-}" && -n "${PSFT_DATASET:-}" ]]; then
-    DATASET="${PSFT_DATASET}"
-fi
 configure_dataset_profile "${script_dir}" "${DATASET:-numina}"
 # Resolve local paths before changing cwd for upstream's Hydra searchpath.
 train_file="$(realpath -m "${TRAIN_FILE:-${DATASET_PSFT_TRAIN_FILE}}")"
@@ -89,7 +86,7 @@ args=(
     reward_model.overlong_buffer.len=2048 reward_model.overlong_buffer.penalty_factor=1.0
     "trainer.logger=${TRAINER_LOGGER:-[console,wandb]}"
     "trainer.project_name=${PROJECT_NAME:-PSFT}"
-    "trainer.experiment_name=${EXPERIMENT_NAME:-Qwen2.5-7B-Instruct-OpenR1-4k-PSFT}"
+    "trainer.experiment_name=${EXPERIMENT_NAME:-Qwen2.5-Math-1.5B-Numina-PSFT}"
     "trainer.n_gpus_per_node=${ngpus}" "trainer.nnodes=${NNODES:-1}"
     trainer.val_before_train=False
     "trainer.test_freq=${TEST_FREQ:-100}" "trainer.save_freq=${SAVE_FREQ:-100}"

@@ -15,7 +15,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = ROOT / "third_party/psft"
-spec = importlib.util.spec_from_file_location("openr1_psft", ROOT / "examples/data_preprocess/openr1_psft.py")
+spec = importlib.util.spec_from_file_location("numina_psft", ROOT / "examples/data_preprocess/numina_psft.py")
 adapter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(adapter)
 
@@ -42,14 +42,14 @@ class DatasetContract(unittest.TestCase):
             "target": [{"role": "assistant", "content": r"Reasoning. \boxed{42}"}],
         }
 
-    def test_raw_openr1_preserves_demonstration_without_adding_eos(self):
+    def test_raw_chat_row_preserves_demonstration_without_adding_eos(self):
         result = adapter.train_row(self.raw, 7)
         self.assertEqual(result["demonstration"], self.raw["target"][0]["content"])
         self.assertEqual(result["extra_info"]["answer"], result["demonstration"])
         self.assertEqual(result["extra_info"]["question"], "Question?")
         self.assertEqual(result["prompt"], [{"role": "user", "content": "Question? " + adapter.INSTRUCTION}])
 
-    def test_hosted_openr1_and_raw_openr1_match(self):
+    def test_demonstration_and_target_rows_match(self):
         hosted = {"prompt": self.raw["prompt"], "demonstration": self.raw["target"][0]["content"]}
         self.assertEqual(adapter.train_row(hosted, 7), adapter.train_row(self.raw, 7))
 
@@ -82,19 +82,19 @@ class DatasetContract(unittest.TestCase):
 
 
 class LauncherContract(unittest.TestCase):
-    def test_local_dft_profiles_select_both_datasets_and_epochs(self):
+    def test_local_dft_profile_selects_numina_and_epochs(self):
         numina = local_dry_run("train_dft_1gpu.sh", "numina")
-        openr1 = local_dry_run("train_dft_1gpu.sh", "openr1")
         self.assertIn("data/numina_cot/train.parquet", numina)
         self.assertIn("Qwen/Qwen2.5-Math-1.5B", numina)
         self.assertIn("epochs=3", numina)
-        self.assertIn("data/openr1_psft/train.parquet", openr1)
-        self.assertIn("Qwen/Qwen2.5-7B-Instruct", openr1)
-        self.assertIn("epochs=3", openr1)
 
-    def test_dft_8gpu_launcher_accepts_dataset_and_epochs(self):
-        output = local_dry_run("train_dft.sh", "openr1", epochs="4")
-        self.assertIn("DATASET=openr1", output)
+    def test_removed_openr1_profile_is_rejected(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            local_dry_run("train_dft_1gpu.sh", "openr1")
+
+    def test_dft_8gpu_launcher_accepts_epochs(self):
+        output = local_dry_run("train_dft.sh", "numina", epochs="4")
+        self.assertIn("DATASET=numina", output)
         self.assertIn("EPOCHS=4", output)
 
     def test_runtime_matches_pinned_upstream(self):
@@ -116,8 +116,14 @@ class LauncherContract(unittest.TestCase):
                 cwd=tmp, env={"PATH": os.environ["PATH"]}, text=True, stderr=subprocess.DEVNULL,
             )
         expected = as_config(original.splitlines())
-        actual = as_config(launch_args(overrides={"DATASET": "openr1"}))
-        for path in ("data.train_files", "data.val_files", "trainer.default_local_dir"):
+        actual = as_config(launch_args())
+        # Upstream run_psft.sh is the OpenR1 / Qwen2.5-7B recipe. This repo
+        # keeps only Numina, so data, model and run naming differ by design;
+        # every other override must match upstream.
+        for path in (
+            "data.train_files", "data.val_files", "trainer.default_local_dir",
+            "trainer.experiment_name", "actor_rollout_ref.model.path",
+        ):
             del expected[path]
             del actual[path]
         self.assertEqual(actual, expected)

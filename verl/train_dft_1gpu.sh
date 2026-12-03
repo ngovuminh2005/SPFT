@@ -32,7 +32,6 @@ configure_dft_task_profile "${script_dir}"
 # Train setup
 # ------------------------
 : "${SEED:=1}"
-: "${WANDB_API_KEY:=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}"
 : "${DIST_INIT_FILE:=/tmp/verl_dft_1gpu_${USER:-user}_$$.dist}"
 : "${LORA_RANK:=0}"
 : "${LORA_ALPHA:=16}"
@@ -43,14 +42,21 @@ configure_dft_task_profile "${script_dir}"
 : "${SAVE_FREQ:=50}"
 : "${USE_REMOVE_PADDING:=true}"
 : "${LOSS_MODE:=dft}"
+: "${DFT_WEIGHT_SCALE:=1.0}"
 : "${PSFT_CLIP_RATIO_LOW:=0.2}"
 : "${PSFT_CLIP_RATIO_HIGH:=0.28}"
 : "${PSFT_MINI_BATCH_SIZE:=32}"
 : "${PSFT_WARMUP_STEPS:=10}"
 : "${SPFT_LAMBDA:=0.1}"
+: "${CADFT_BETA:=1.0}"
+: "${CADFT_EPS:=1e-6}"
 : "${SPFT_EPS:=1e-6}"
 : "${SPFT_WEIGHT_THRESHOLD:=0.01}"
 : "${SPFT_REFERENCE_CPU_OFFLOAD:=false}"
+: "${BPFT_BETA:=0.5}"
+: "${BPFT_KAPPA:=1.0}"
+: "${BPFT_CHUNK_SIZE:=1024}"
+: "${BPFT_REFERENCE_CPU_OFFLOAD:=false}"
 : "${WARMUP_STEPS_RATIO:=0.1}"
 : "${LR_SCHEDULER:=cosine}"
 
@@ -62,7 +68,7 @@ export RANK=0
 export WORLD_SIZE=1
 export LOCAL_WORLD_SIZE=1
 export DIST_INIT_METHOD="file://${DIST_INIT_FILE}?rank=${RANK}&world_size=${WORLD_SIZE}"
-export WANDB_API_KEY
+# W&B credentials come from WANDB_API_KEY in the environment or ~/.netrc.
 export DEBUG_MUON_NAN="${DEBUG_MUON_NAN:-0}"
 export DEBUG_TRAINER_NAN="${DEBUG_TRAINER_NAN:-0}"
 export DEBUG_MUON_PARAM_FILTER="${DEBUG_MUON_PARAM_FILTER:-model.layers.0.mlp.gate_proj.weight}"
@@ -205,14 +211,21 @@ ${PYTHON_BIN} -m verl.trainer.fsdp_dft_trainer \
     optim.name=${OPTIM_NAME} \
     optim.module=${OPTIM_MODULE} \
     optim.loss_mode=${LOSS_MODE} \
+    optim.dft_weight_scale=${DFT_WEIGHT_SCALE} \
     optim.psft.clip_ratio_low=${PSFT_CLIP_RATIO_LOW} \
     optim.psft.clip_ratio_high=${PSFT_CLIP_RATIO_HIGH} \
     optim.psft.mini_batch_size=${PSFT_MINI_BATCH_SIZE} \
     optim.psft.warmup_steps=${PSFT_WARMUP_STEPS} \
+    optim.cadft.beta=${CADFT_BETA} \
+    optim.cadft.eps=${CADFT_EPS} \
     optim.spft.lambda=${SPFT_LAMBDA} \
     optim.spft.eps=${SPFT_EPS} \
     optim.spft.weight_threshold=${SPFT_WEIGHT_THRESHOLD} \
     optim.spft.reference_cpu_offload=${SPFT_REFERENCE_CPU_OFFLOAD} \
+    optim.bpft.beta=${BPFT_BETA} \
+    optim.bpft.kappa=${BPFT_KAPPA} \
+    optim.bpft.chunk_size=${BPFT_CHUNK_SIZE} \
+    optim.bpft.reference_cpu_offload=${BPFT_REFERENCE_CPU_OFFLOAD} \
     optim.lr=${OPTIM_LR} \
     optim.betas=[${OPTIM_BETA1},${OPTIM_BETA2}] \
     optim.eps=${OPTIM_EPS} \
@@ -245,12 +258,14 @@ ${PYTHON_BIN} -m verl.trainer.fsdp_dft_trainer \
     trainer.default_local_dir=${SAVE_PATH} \
     trainer.project_name=${PROJECT_NAME} \
     trainer.experiment_name=${RUN_NAME} \
-    trainer.logger=['wandb'] \
+    "trainer.logger=${TRAIN_LOGGERS:-['wandb']}" \
+    "trainer.step_metrics_path=${STEP_METRICS_PATH:-null}" \
     trainer.default_hdfs_dir=null \
     trainer.seed=${SEED} \
     trainer.test_freq=${TEST_FREQ} \
     trainer.save_freq=${SAVE_FREQ} \
     trainer.total_epochs=${TOTAL_EPOCHS} \
+    trainer.total_training_steps=${TOTAL_TRAINING_STEPS:-null} \
     trainer.n_gpus_per_node=1 \
     ulysses_sequence_parallel_size=1 \
     use_remove_padding=${USE_REMOVE_PADDING}

@@ -7,36 +7,22 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # PSFT sweep hyperparameters
 # Edit these values and run: bash sweep_psft_1gpu.sh
 # =========================
-DATASET="${DATASET:-${PSFT_DATASET:-numina}}"       # numina or openr1
+DATASET=numina
 EPOCHS_LIST="${EPOCHS_LIST:-${EPOCHS:-${TOTAL_EPOCHS:-1}}}" # e.g. "5 10"
 source "${script_dir}/dataset_profiles.sh"
 configure_dataset_profile "${script_dir}" "${DATASET}"
 MODEL_NAME="${MODEL_NAME:-${DATASET_MODEL_NAME}}"
-# Models: numina=Qwen/Qwen2.5-Math-1.5B; openr1=Qwen/Qwen2.5-7B-Instruct.
+# Model: Qwen/Qwen2.5-Math-1.5B.
 
 # Baselines: PSFT=AdamW (lr=1e-6, wd=0.1, clip=0.2/0.28); DFT=SorenAuxAdam;
-# SPFT=AdamW (lr=1e-4, lambda=0.1); MBO=projection, Muon lr=8e-4. OpenR1: 2048+6144.
-# Numina Qwen2.5-Math-1.5B uses a 4096-token context.
-case "${DATASET}" in
-    numina)
-        prompt_length_default=2048
-        response_length_default=2048
-        # The fixed-demonstration branch can exceed response_length. Keep
-        # actor/ref dynamic-batch capacity above the 4096-token model context.
-        sequence_length_default=8192
-        ;;
-    openr1)
-        prompt_length_default=2048
-        response_length_default=6144
-        sequence_length_default=8192
-        ;;
-    *)
-        echo "DATASET must be numina or openr1" >&2
-        exit 2
-        ;;
-esac
+# SPFT=AdamW (lr=1e-4, lambda=0.1); MBO=projection, Muon lr=8e-4.
+# Qwen2.5-Math-1.5B uses a 4096-token context. The fixed-demonstration branch
+# can exceed response_length, so keep actor/ref dynamic-batch capacity at 8192.
+prompt_length_default=2048
+response_length_default=2048
+sequence_length_default=8192
 MAX_PROMPT_LENGTH="${MAX_PROMPT_LENGTH:-${prompt_length_default}}"       # 512, 1024, 2048
-MAX_RESPONSE_LENGTH="${MAX_RESPONSE_LENGTH:-${response_length_default}}" # Numina <=2048; OpenR1 <=6144
+MAX_RESPONSE_LENGTH="${MAX_RESPONSE_LENGTH:-${response_length_default}}" # <=2048
 PPO_MAX_TOKEN_LEN="${PPO_MAX_TOKEN_LEN:-${sequence_length_default}}"
 INFER_MAX_TOKEN_LEN="${INFER_MAX_TOKEN_LEN:-${sequence_length_default}}"
 ROLLOUT_MAX_BATCHED_TOKENS="${ROLLOUT_MAX_BATCHED_TOKENS:-${sequence_length_default}}"
@@ -62,10 +48,6 @@ EVAL_CUDA_VISIBLE_DEVICES="${EVAL_CUDA_VISIBLE_DEVICES:-0}"
 
 run_idx="${RUN_IDX_START:-0}"
 dataset="${DATASET}"
-case "${dataset}" in
-    numina|openr1) ;;
-    *) echo "DATASET must be numina or openr1" >&2; exit 2 ;;
-esac
 for epochs in ${EPOCHS_LIST}; do
 for clip_high in ${PSFT_CLIP_RATIO_HIGHS}; do
     for optim_lr in ${OPTIM_LRS}; do

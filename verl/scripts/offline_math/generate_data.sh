@@ -4,7 +4,7 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 verl_root="$(cd "${script_dir}/../.." && pwd)"
 source "${verl_root}/dataset_profiles.sh"
-dataset_source="${DATASET_SOURCE:-${DATASET:-numina}}"
+dataset_source=numina  # offline rollouts are always built from Numina CoT
 configure_dataset_profile "${verl_root}" "${dataset_source}"
 
 # Separate, resumable data construction. This script never starts training.

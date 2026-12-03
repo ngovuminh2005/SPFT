@@ -23,8 +23,10 @@ import os
 os.environ["NCCL_DEBUG"] = "WARN"
 os.environ["TOKENIZERS_PARALLELISM"] = "true"
 
+import json
 import logging
 import re
+import time
 from contextlib import nullcontext
 import importlib
 
@@ -39,7 +41,7 @@ from torch.distributed.fsdp import CPUOffload, MixedPrecision, ShardingStrategy
 from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
 from torch.utils.data import DataLoader, Dataset, DistributedSampler
 from tqdm import tqdm
-from transformers import AutoConfig, AutoModelForCausalLM, PreTrainedModel
+from transformers import AutoConfig, AutoModelForCausalLM, PreTrainedModel, set_seed
 
 import verl.utils.hdfs_io as hdfs_io
 from verl.utils.dataset import SFTDataset
@@ -67,6 +69,7 @@ from verl.utils.ulysses import (
     get_ulysses_sequence_parallel_world_size,
     ulysses_pad_and_slice_inputs,
 )
+from verl.trainer.bpft import beta_bpft_token_loss, beta_to_order
 from verl.trainer.mbo_gradient_sources import build_mbo_gradient_source
 from verl.trainer.psft import psft_token_loss
 from verl.trainer.spft import spft_token_weights
@@ -118,8 +121,34 @@ class FSDPSFTTrainer:
         self.tokenizer = tokenizer
         self.device_name = get_device_name()
         self.loss_mode = str(self.config.optim.get("loss_mode", "dft")).lower()
-        if self.loss_mode not in {"dft", "spft", "psft"}:
-            raise ValueError(f"Unknown optim.loss_mode={self.loss_mode!r}; expected 'dft', 'spft', or 'psft'.")
+        if self.loss_mode not in {"sft", "dft", "cadft", "spft", "psft", "frozen_reference", "bpft"}:
+            raise ValueError(f"Unknown optim.loss_mode={self.loss_mode!r}")
+        cadft_config = self.config.optim.get("cadft", {})
+        self.cadft_beta = float(cadft_config.get("beta", 1.0))
+        self.cadft_eps = float(cadft_config.get("eps", 1e-6))
+        if self.cadft_beta < 0 or self.cadft_eps <= 0:
+            raise ValueError("optim.cadft.beta must be >= 0 and optim.cadft.eps > 0.")
+        if self.loss_mode == "cadft" and self.config.ulysses_sequence_parallel_size != 1:
+            raise ValueError("CADFT currently supports data parallelism without sequence parallelism")
+        self.uses_reference = self.loss_mode in {"spft", "frozen_reference", "bpft"}
+        bpft_config = self.config.optim.get("bpft", {})
+        self.bpft_beta = float(bpft_config.get("beta", 0.5))
+        beta_to_order(self.bpft_beta)  # validates beta = 1/m
+        self.bpft_kappa = float(bpft_config.get("kappa", 1.0))
+        if not torch.isfinite(torch.as_tensor(self.bpft_kappa)) or self.bpft_kappa <= 0:
+            raise ValueError("optim.bpft.kappa must be finite and positive.")
+        self.bpft_chunk_size = int(bpft_config.get("chunk_size", 1024))
+        if self.bpft_chunk_size <= 0:
+            raise ValueError("optim.bpft.chunk_size must be positive.")
+        self.bpft_reference_cpu_offload = str(bpft_config.get("reference_cpu_offload", False)).lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        if self.loss_mode == "bpft" and self.config.ulysses_sequence_parallel_size != 1:
+            raise ValueError("BPFT needs full-vocabulary reference logits and does not support sequence parallelism")
+        self.dft_weight_scale = float(self.config.optim.get("dft_weight_scale", 1.0))
         spft_config = self.config.optim.get("spft", {})
         self.spft_lambda = float(spft_config.get("lambda", 0.1))
         if not torch.isfinite(torch.as_tensor(self.spft_lambda)):
@@ -152,7 +181,7 @@ class FSDPSFTTrainer:
         ):
             raise ValueError("PSFT requires batch divisible by mini-batch, and mini-batch by micro-batch")
         self.reference_model = None
-        self._uses_policy_reference = self.loss_mode == "spft" and self.config.model.get("lora_rank", 0) > 0
+        self._uses_policy_reference = self.uses_reference and self.config.model.get("lora_rank", 0) > 0
         if self.config.data.chat_template is not None:
             raise ValueError("Apply Chat template from config is not supported yet.")
 
@@ -211,7 +240,8 @@ class FSDPSFTTrainer:
             print(f"Using FSDP rank {rank} and size {world_size} for data distribution")
 
         self.train_sampler = DistributedSampler(
-            self.train_dataset, shuffle=True, num_replicas=world_size, rank=rank, drop_last=True
+            self.train_dataset, shuffle=True, num_replicas=world_size, rank=rank,
+            seed=config.trainer.seed, drop_last=True,
         )
         self.train_dataloader = DataLoader(
             dataset=self.train_dataset,
@@ -364,7 +394,7 @@ class FSDPSFTTrainer:
 
         log_gpu_memory_usage("After FSDP wrapping", logger=logger)
 
-        if self.loss_mode == "spft" and not self._uses_policy_reference:
+        if self.uses_reference and not self._uses_policy_reference:
             self._build_reference_model(local_model_path, torch_dtype)
 
         self.optimizer = self._build_optimizer()
@@ -408,6 +438,8 @@ class FSDPSFTTrainer:
 
     @property
     def _reference_cpu_offload(self):
+        if self.loss_mode == "bpft":
+            return self.bpft_reference_cpu_offload
         return self.spft_reference_cpu_offload
 
     def _build_reference_model(self, local_model_path, torch_dtype):
@@ -488,6 +520,22 @@ class FSDPSFTTrainer:
             "spft/_valid_token_count": int(valid.sum().item()),
         }
         return metrics
+
+    def _bpft_metrics(self, parts, loss_mask):
+        valid = loss_mask.bool().to(parts["pos"].device)
+        if not valid.any():
+            return {}
+        return {
+            "bpft/pos_loss_mean": parts["pos"][valid].mean().item(),
+            "bpft/neg_loss_mean": parts["neg"][valid].mean().item(),
+            "bpft/w_target_mean": parts["w_target"][valid].mean().item(),
+            "bpft/w_target_min": parts["w_target"][valid].min().item(),
+            "bpft/w_target_max": parts["w_target"][valid].max().item(),
+            "bpft/target_log_ratio_mean": parts["log_ratio"][valid].mean().item(),
+            "bpft/beta": self.bpft_beta,
+            "bpft/kappa": self.bpft_kappa,
+            "bpft/_valid_token_count": int(valid.sum().item()),
+        }
 
     def _build_optimizer(self):
         optim_name = str(self.config.optim.get("name", "adamw")).lower()
@@ -783,7 +831,12 @@ class FSDPSFTTrainer:
                 labels = input_ids[:, 1:].contiguous()
                 reference_log_probs = None
                 reference_logits = None
-                if self.loss_mode == "spft":
+                if self.loss_mode == "bpft":
+                    # f_- needs the whole pi_ref(. | s_t), not only the target log-probs.
+                    reference_logits = self._forward_reference(
+                        input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids, use_cache=False
+                    )
+                elif self.uses_reference:
                     reference_log_probs = self._standard_reference_log_probs(
                         input_ids, attention_mask, position_ids
                     )
@@ -811,12 +864,27 @@ class FSDPSFTTrainer:
                         weights, reference_log_probs, loss_mask, self.spft_weight_threshold
                     )
                     loss = loss * weights.to(dtype=loss.dtype)
-                elif self.loss_mode == "dft":
+                elif self.loss_mode in {"dft", "cadft"}:
                     probs = torch.softmax(shift_logits, dim=-1)
                     self._raise_if_nonfinite("loss:probs", probs)
                     prob_coefficients = probs.gather(1, shift_labels.unsqueeze(-1)).squeeze(-1)
                     self._raise_if_nonfinite("loss:prob_coefficients", prob_coefficients)
-                    loss = loss * prob_coefficients.detach()
+                    loss = loss * (self.dft_weight_scale * prob_coefficients.detach())
+                    if self.loss_mode == "cadft" and "cadft_weight" in batch.keys():
+                        # Detached per-sample compatibility weight, broadcast to every target position.
+                        sample_weight = batch["cadft_weight"].to(loss.device, dtype=loss.dtype)
+                        loss = loss * sample_weight.repeat_interleave(labels.shape[1])
+                elif self.loss_mode == "frozen_reference":
+                    loss = loss * reference_log_probs.float().exp().to(loss.dtype)
+                elif self.loss_mode == "bpft":
+                    shift_reference_logits = reference_logits[..., :-1, :].reshape(-1, shift_logits.size(-1))
+                    del reference_logits
+                    loss, bpft_parts = beta_bpft_token_loss(
+                        shift_logits, shift_reference_logits, shift_labels,
+                        self.bpft_beta, self.bpft_kappa, self.bpft_chunk_size,
+                    )
+                    self._raise_if_nonfinite("loss:bpft", loss)
+                    spft_metrics = self._bpft_metrics(bpft_parts, loss_mask)
                 elif self.loss_mode == "psft" and do_backward:
                     loss = psft_token_loss(
                         -original_loss, batch["psft_old_log_probs"].reshape(-1).to(self.device_name),
@@ -856,7 +924,7 @@ class FSDPSFTTrainer:
 
                 reference_log_probs = None
                 reference_logits = None
-                if self.loss_mode == "spft":
+                if self.uses_reference:
                     if self._uses_policy_reference:
                         reference_logits = self._forward_reference(
                             input_ids=input_ids_rmpad_sliced,
@@ -911,7 +979,11 @@ class FSDPSFTTrainer:
                         weights, reference_log_probs, loss_mask, self.spft_weight_threshold
                     )
                     loss = full_loss * weights.to(dtype=full_loss.dtype) * loss_mask
-                elif self.loss_mode == "dft":
+                elif self.loss_mode == "frozen_reference":
+                    loss = original_loss * reference_log_probs.float().exp().to(original_loss.dtype)
+                elif self.loss_mode == "dft" and self.dft_weight_scale != 1.0:
+                    loss = original_loss * (self.dft_weight_scale * (-full_loss.detach()).exp())
+                else:
                     loss = original_loss
 
             if self.loss_mode == "spft":
@@ -970,9 +1042,53 @@ class FSDPSFTTrainer:
         result["train/lr(1e-3)"] = self.lr_scheduler.get_last_lr()[0] * 1e3
         return result
 
+    @torch.no_grad()
+    def _cadft_sample_weights(self, batch: TensorDict):
+        """Algorithm 1, lines 3-9 of CADFT: length-normalized NLL under the current policy,
+        z-scored over the effective global batch, mapped to w = exp(-beta * max(0, z))."""
+        self.fsdp_model.eval()
+        c_raw = []
+        with torch.autocast(device_type=self.device_name, dtype=torch.bfloat16):
+            for micro in batch.split(self.config.data.micro_batch_size_per_gpu):
+                input_ids = micro["input_ids"].to(self.device_name)
+                logits = self.fsdp_model(
+                    input_ids=input_ids,
+                    attention_mask=micro["attention_mask"].to(self.device_name),
+                    position_ids=micro["position_ids"].to(self.device_name),
+                    use_cache=False,
+                ).logits[:, :-1]
+                labels = input_ids[:, 1:]
+                token_nll = torch.nn.functional.cross_entropy(
+                    logits.reshape(-1, logits.size(-1)).float(), labels.reshape(-1), reduction="none"
+                ).reshape_as(labels)
+                del logits
+                mask = micro["loss_mask"][:, :-1].to(token_nll.device, dtype=token_nll.dtype)
+                c_raw.append((token_nll * mask).sum(-1) / mask.sum(-1).clamp_min(1.0))
+        c_raw = torch.cat(c_raw)
+        # Global-batch statistics, synchronized across data-parallel workers.
+        stats = torch.stack([c_raw.sum(), (c_raw * c_raw).sum(), torch.tensor(float(c_raw.numel()), device=c_raw.device)])
+        if torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1:
+            torch.distributed.all_reduce(stats)
+        count = stats[2]
+        mean = stats[0] / count
+        std = (stats[1] / count - mean * mean).clamp_min(0.0).sqrt()
+        c_hat = (c_raw - mean) / (std + self.cadft_eps)
+        weights = torch.exp(-self.cadft_beta * c_hat.clamp_min(0.0))
+        metrics = {
+            "cadft/c_raw_mean": mean.item(),
+            "cadft/c_raw_std": std.item(),
+            "cadft/weight_mean": weights.mean().item(),
+            "cadft/weight_min": weights.min().item(),
+            "cadft/downweighted_ratio": (c_hat > 0).float().mean().item(),
+        }
+        return weights.detach(), metrics
+
     def training_step(self, batch: TensorDict, step_scheduler=True):
         self._debug_step += 1
         self._debug_micro_step = 0
+        cadft_metrics = {}
+        if self.loss_mode == "cadft":
+            batch["cadft_weight"], cadft_metrics = self._cadft_sample_weights(batch)
         self.fsdp_model.train()
         self._check_model_nonfinite("before_zero_grad")
 
@@ -1046,9 +1162,11 @@ class FSDPSFTTrainer:
             "train/loss": step_loss.detach().item(),
             "train/lr(1e-3)": lr * 1e3,
             "train/original_loss": step_original_loss,
+            "train/grad_norm_pre_clip": grad_norm.detach().item(),
         }
         if hasattr(self.optimizer, "get_mbo_metrics"):
             metric.update(self.optimizer.get_mbo_metrics())
+        metric.update(cadft_metrics)
         if spft_metric_values:
             valid_count_key = next(key for key in spft_metric_values if key.endswith("/_valid_token_count"))
             valid_counts = spft_metric_values.pop(valid_count_key)
@@ -1125,6 +1243,8 @@ class FSDPSFTTrainer:
 
     def fit(self):
         rank = self.device_mesh.get_rank()
+        metrics_path = self.config.trainer.get("step_metrics_path")
+        measure_cuda = bool(metrics_path and is_cuda_available)
 
         # TODO: add a unified tracking
         if rank == 0:
@@ -1159,8 +1279,23 @@ class FSDPSFTTrainer:
             ):
                 global_step += 1
                 data = TensorDict(data, batch_size=self.config.data.train_batch_size).to(self.device_name)
+                if measure_cuda:
+                    torch.cuda.synchronize()
+                    torch.cuda.reset_peak_memory_stats()
+                step_start = time.perf_counter()
                 metric = self.psft_training_step(data) if self.loss_mode == "psft" else self.training_step(data)
+                if measure_cuda:
+                    torch.cuda.synchronize()
                 if rank == 0:
+                    if metrics_path:
+                        seconds = time.perf_counter() - step_start
+                        tokens = data["attention_mask"].sum().item()
+                        metrics_record = {"step": global_step, "training_tokens": tokens, "step_seconds": seconds, **metric}
+                        if measure_cuda:
+                            metrics_record["peak_allocated_bytes"] = torch.cuda.max_memory_allocated()
+                            metrics_record["peak_reserved_bytes"] = torch.cuda.max_memory_reserved()
+                        with open(metrics_path, "a", encoding="utf-8") as output:
+                            output.write(json.dumps(metrics_record) + "\n")
                     tracking.log(data=metric, step=global_step)
 
                 is_last_step = global_step >= self.total_training_steps
@@ -1197,6 +1332,7 @@ class FSDPSFTTrainer:
 
 
 def run_sft(config):
+    set_seed(config.trainer.seed)
     device_name = get_device_name()
     local_rank, rank, world_size = initialize_global_process_group()
 
