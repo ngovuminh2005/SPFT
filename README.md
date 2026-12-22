@@ -49,34 +49,38 @@ combination is run: by default 2 learning rates x 3 betas = 6 runs per model.
 ```bash
 bash sweep_math.sh Qwen/Qwen2.5-Math-7B
 bash sweep_math.sh Qwen/Qwen3-8B-Base
-bash sweep_math.sh deepseek-ai/deepseek-math-7b-instruct
 ```
 
 > If a sweep stops, run the same command again. Finished runs are skipped.
 
 ## 4. Additional runs (23/12/2026)
 
-**DeepSeekMath-7B-Instruct**, instead of the base model used before (6 runs):
+Set `GPUS` at the top of each script. The runs are listed in `RUNS`; delete a line to leave that run out.
+
+**DeepSeekMath-7B-Instruct**: the untrained model, 8 baselines and 5 TBFT runs, evaluated at `t = 0.3` and `t = 1.0` (the PriFT
+paper uses `t = 1.0`).
 
 ```bash
-bash sweep_math.sh deepseek-ai/deepseek-math-7b-instruct
+bash sweep_deepseek_instruct.sh
 ```
 
-**Qwen3-8B**, closer to its best run so far, `lr = 5e-5, beta = 0.15` (Avg@16 39.09, Pass@16 63.59 at `t = 0.3`):
+The first run is the untrained model. PriFT reports Avg@16 16.17, Pass@16 47.45 for it at `t = 1.0`; check this before the rest.
+
+**Qwen3-8B**: 5 TBFT runs around the best one so far, `beta = 0.15, eps_low = 0.2` (Avg@16 39.09, Pass@16 63.59 at `t = 0.3`).
 
 ```bash
 bash sweep_qwen3_additional.sh
 ```
 
-| Run | lr | beta |
-|---|---|---|
-| 1 | `5e-5` | `0.17` |
-| 2 | `5e-5` | `0.2` |
-| 3 | `5e-5` | `0.13` |
-| 4 | `4e-5` | `0.15` |
-| 5 | `6e-5` | `0.15` |
+| Run | `beta` | `eps_low` | seed | Why |
+|---|---|---|---|---|
+| 1 | `0.2` | `0.2` | 2 | Larger beta was better at both learning rates |
+| 2 | `0.25` | `0.2` | 2 | Same direction, further |
+| 3 | `0.2` | `0.26` | 2 | Larger beta, but tokens stop training at the same point as in the best run |
+| 4 | `0.3` | `0.36` | 2 | Same, further |
+| 5 | `0.15` | `0.2` | 1 | Best run with another seed, to measure the noise |
 
-The other parameters are unchanged. Set `GPUS` at the top of `sweep_qwen3_additional.sh` too; the runs are listed there in `RUNS`.
+The learning rate stays at `5e-5` (`3e-5` made little difference) and `eps_high` at `9` (no token reached it).
 
 ## 5. Results
 

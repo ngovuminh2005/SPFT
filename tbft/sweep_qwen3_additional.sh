@@ -12,17 +12,17 @@ WANDB_PROJECT=sft_icml      # empty: log only to metrics.jsonl
 OUT=outputs/math
 
 # ---------------------------------------------------------------- sweep (one run per line)
-# Around the best run so far, lr 5e-5 beta 0.15 (Avg@16 39.09, Pass@16 63.59 at t = 0.3)
-RUNS=(                      # "lr beta"
-    "5e-5 0.17"
-    "5e-5 0.2"
-    "5e-5 0.13"
-    "4e-5 0.15"
-    "6e-5 0.15"
+# Best so far: beta 0.15, eps_low 0.2 (Avg@16 39.09, Pass@16 63.59 at t = 0.3). A token stops training once its log-odds
+# are cap = -ln(1 - eps_low) / beta above the base model.
+RUNS=(                      # "beta eps_low seed"
+    "0.2  0.2  2"           # cap 1.12: tighter than the best run (1.49)
+    "0.25 0.2  2"           # cap 0.89: tighter still
+    "0.2  0.26 2"           # cap 1.51: same cap as the best run, stronger pull back to the base model
+    "0.3  0.36 2"           # cap 1.49: same cap, stronger still
+    "0.15 0.2  1"           # the best run with another seed: how large is the noise?
 )
-SEED=2
+LR=5e-5
 ALPHA=1
-EPS_LOW=0.2
 EPS_HIGH=9
 
 # ---------------------------------------------------------------- training
@@ -49,7 +49,7 @@ PROMPT_FORMAT=chat PROMPT=qwen-boxed       # training prompt, evaluation prompt
 if [[ $MODEL == *deepseek* ]]; then PROMPT_FORMAT=deepseek PROMPT=deepseek-math; fi
 
 for RUN in "${RUNS[@]}"; do
-    read -r LR BETA <<< "$RUN"
+    read -r BETA EPS_LOW SEED <<< "$RUN"
     DIR=$OUT/$(basename "$MODEL")/tbft_lr${LR}_b${BETA}_a${ALPHA}_el${EPS_LOW}_eh${EPS_HIGH}_s$SEED
     EVAL=$DIR/eval_t$TEMPERATURE
     if [[ -f $EVAL/summary.json ]]; then echo "skip $DIR (done)"; continue; fi
