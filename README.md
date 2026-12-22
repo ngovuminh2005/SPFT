@@ -1,11 +1,11 @@
-# Chạy sweep TBFT trên bộ dữ liệu toán (NuminaMath-CoT 100k)
+# TBFT sweep on math (NuminaMath-CoT 100k)
 
-README này mô tả nhanh cách cài môi trường, chuẩn bị dataset và chạy sweep. Sweep chỉ tune TBFT trên Qwen2.5-Math-7B, Qwen3-8B
-và DeepSeekMath-7B. Mỗi run train 1 epoch rồi eval ở `t = 0.3`, log chung vào một run wandb.
+Tunes TBFT on Qwen2.5-Math-7B, Qwen3-8B and DeepSeekMath-7B. Each run trains for 1 epoch, evaluates at `t = 0.3`, and logs both to
+the same wandb run.
 
-## 1. Cài đặt môi trường
+## 1. Install
 
-Chạy các lệnh sau từ thư mục gốc của project (các bước sau cũng chạy trong `tbft/`):
+From the root of the repository (all later steps also run inside `tbft/`):
 
 ```bash
 cd tbft
@@ -19,34 +19,32 @@ python -m pip install -r requirements.txt
 wandb login
 ```
 
-wandb đã bật sẵn (project `sft_icml`). Thay cho `wandb login`, có thể để API key trong file `wandb_key.txt` ở thư mục gốc.
+Instead of `wandb login`, you can put the API key in `wandb_key.txt` at the root of the repository.
 
-## 2. Chuẩn bị dataset
+## 2. Prepare the data
 
 ```bash
 bash prepare_data.sh
 ```
 
-## 3. Chạy sweep
+## 3. Run the sweep
 
-Model truyền qua dòng lệnh, các tham số còn lại chỉnh ở đầu file `tbft/sweep_math.sh`:
+The model is a command-line argument. Everything else is set at the top of `tbft/sweep_math.sh`:
 
-| Tham số | Mặc định | Ý nghĩa |
+| Parameter | Default | Meaning |
 |---|---|---|
-| `GPUS` | `0,1,2,3` | **Cần sửa theo server.** Các GPU dùng để train và eval |
-| `TOKENS_PER_FORWARD` | `16384` | Giảm (ví dụ `8192`) nếu hết bộ nhớ GPU, không đổi kết quả |
-| `KEEP_CKPT` | `1` | `0`: xóa checkpoint sau khi eval để đỡ tốn ổ đĩa |
-| `WANDB_PROJECT` | `sft_icml` | Tên project wandb, để trống nếu không dùng |
+| `GPUS` | `0,1,2,3` | **Set this for your server.** GPUs used for training and evaluation |
+| `TOKENS_PER_FORWARD` | `16384` | Lower it (e.g. `8192`) if you run out of GPU memory; results do not change |
+| `KEEP_CKPT` | `1` | `0` deletes each checkpoint after its evaluation |
+| `WANDB_PROJECT` | `sft_icml` | wandb project; leave empty to disable wandb |
 | `LRS` | `5e-5 3e-5` | Learning rate |
-| `BETAS` | `0.1 0.07 0.15` | Độ bám model gốc: `beta` lớn thì bám chặt hơn, nhỏ thì học tự do hơn |
-| `ALPHAS` | `1` | Dạng hàm loss: `alpha` lớn thì tăng trọng số cho token lệch xa model gốc |
-| `EPS_LOWS` | `0.2` | Ngưỡng ngừng học token đã vượt model gốc: lớn thì học lâu hơn |
-| `EPS_HIGHS` | `9` | Ngưỡng bỏ qua token tụt quá xa model gốc: lớn thì ít bỏ qua hơn |
+| `BETAS` | `0.1 0.07 0.15` | Larger stays closer to the base model, smaller learns more freely |
+| `ALPHAS` | `1` | Loss shape: larger puts more weight on tokens far from the base model |
+| `EPS_LOWS` | `0.2` | When to stop training a token that is ahead of the base model: larger stops later |
+| `EPS_HIGHS` | `9` | When to skip a token that fell behind the base model: larger skips fewer |
 
-Bộ tốt nhất đã tune trên Qwen2.5-Math-1.5B là `lr = 5e-5, beta = 0.1` (được chạy đầu tiên), các giá trị còn lại quét xung quanh nó.
-Script chạy mọi tổ hợp: mặc định 2 lr x 3 beta = 6 run cho mỗi model. Muốn tune thêm hoặc bớt thì sửa các danh sách này.
-
-Chạy lần lượt từng model:
+The best setting on Qwen2.5-Math-1.5B is `lr = 5e-5, beta = 0.1`. It runs first; the other values search around it. Every
+combination is run: by default 2 learning rates x 3 betas = 6 runs per model.
 
 ```bash
 bash sweep_math.sh Qwen/Qwen2.5-Math-7B
@@ -54,19 +52,19 @@ bash sweep_math.sh Qwen/Qwen3-8B-Base
 bash sweep_math.sh deepseek-ai/deepseek-math-7b-base
 ```
 
-> Nếu bị dừng giữa chừng, chạy lại đúng lệnh trên, các run đã xong sẽ được bỏ qua.
+> If a sweep stops, run the same command again. Finished runs are skipped.
 
-## 4. Kết quả
+## 4. Results
 
 ```bash
 python results.py outputs/math
 ```
 
-Kết quả của mỗi run nằm trong:
+Each run is saved in:
 
 ```text
 tbft/outputs/math/<model>/<run>/
 ```
 
-Mỗi thư mục chứa checkpoint (khoảng 16 GB), log và điểm eval (`eval_t0.3/summary.json`). Trên wandb, điểm nằm ở các mục
-`eval_t0.3/...` trong cùng run với loss lúc train.
+It contains the checkpoint (about 16 GB), the logs and the scores (`eval_t0.3/summary.json`). On wandb, the scores are under
+`eval_t0.3/...`.
