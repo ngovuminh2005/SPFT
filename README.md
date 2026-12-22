@@ -29,13 +29,24 @@ bash prepare_data.sh
 
 ## 3. Chạy sweep
 
-Các giá trị mặc định là tham số tốt nhất đã tune trên Qwen2.5-Math-1.5B (mỗi model 2 run, ứng với 2 learning rate):
+Model truyền qua dòng lệnh, các tham số còn lại chỉnh ở đầu file `tbft/sweep_math.sh`:
 
-```text
-beta = 0.1, alpha = 1, eps_low = 0.2, eps_high = 9, lr = 5e-5 và 3e-5
-```
+| Tham số | Mặc định | Ý nghĩa |
+|---|---|---|
+| `GPUS` | `0,1,2,3` | **Cần sửa theo server.** Các GPU dùng để train và eval |
+| `TOKENS_PER_FORWARD` | `16384` | Giảm (ví dụ `8192`) nếu hết bộ nhớ GPU, không đổi kết quả |
+| `KEEP_CKPT` | `1` | `0`: xóa checkpoint sau khi eval để đỡ tốn ổ đĩa |
+| `WANDB_PROJECT` | `sft_icml` | Tên project wandb, để trống nếu không dùng |
+| `LRS` | `5e-5 3e-5` | Learning rate |
+| `BETAS` | `0.1` | Độ bám model gốc: `beta` lớn thì bám chặt hơn, nhỏ thì học tự do hơn |
+| `ALPHAS` | `1` | Dạng hàm loss: `alpha` lớn thì tăng trọng số cho token lệch xa model gốc |
+| `EPS_LOWS` | `0.2` | Ngưỡng ngừng học token đã vượt model gốc: lớn thì học lâu hơn |
+| `EPS_HIGHS` | `9` | Ngưỡng bỏ qua token tụt quá xa model gốc: lớn thì ít bỏ qua hơn |
 
-Sửa `GPUS` và lưới (`LRS`, `BETAS`, `ALPHAS`, `EPS_LOWS`, `EPS_HIGHS`) ở đầu file `tbft/sweep_math.sh`, rồi chạy lần lượt từng model:
+Giá trị mặc định của TBFT là bộ tốt nhất đã tune trên Qwen2.5-Math-1.5B. Muốn tune thêm thì điền nhiều giá trị, script chạy mọi tổ
+hợp, ví dụ `BETAS=(0.05 0.1 0.2)`. Nên chỉnh `LRS` và `BETAS` trước.
+
+Chạy lần lượt từng model:
 
 ```bash
 bash sweep_math.sh Qwen/Qwen2.5-Math-7B
@@ -43,7 +54,7 @@ bash sweep_math.sh Qwen/Qwen3-8B-Base
 bash sweep_math.sh deepseek-ai/deepseek-math-7b-base
 ```
 
-> Nếu bị dừng giữa chừng, chạy lại đúng lệnh trên, các run đã xong sẽ được bỏ qua. Nếu hết bộ nhớ GPU, giảm `TOKENS_PER_FORWARD`.
+> Nếu bị dừng giữa chừng, chạy lại đúng lệnh trên, các run đã xong sẽ được bỏ qua.
 
 ## 4. Kết quả
 
