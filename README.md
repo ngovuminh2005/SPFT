@@ -57,7 +57,7 @@ bash sweep_math.sh Qwen/Qwen3-8B-Base
 
 Set `GPUS` at the top of each script. The runs are listed in `RUNS`; delete a line to leave that run out.
 
-**DeepSeekMath-7B-Instruct**: the untrained model, 8 baselines and 5 TBFT runs. The untrained model and the baselines are
+**DeepSeekMath-7B-Instruct**: the untrained model, 8 baselines and 8 TBFT runs. The untrained model and the baselines are
 evaluated at `t = 1.0`, as in the PriFT paper; TBFT at `t = 0.3` and `t = 1.0`.
 
 ```bash
@@ -66,7 +66,18 @@ bash sweep_deepseek_instruct.sh
 
 The first run is the untrained model. PriFT reports Avg@16 16.17, Pass@16 47.45 for it at `t = 1.0`; check this before the rest.
 
-**Qwen3-8B**: 4 TBFT runs around the best one so far, `lr = 5e-5, beta = 0.15, eps_low = 0.2` (Avg@16 39.09, Pass@16 63.59 at
+| TBFT run | `lr` | `beta` | `eps_low` | `eps_high` | Why |
+|---|---|---|---|---|---|
+| 1 | `5e-5` | `0.15` | `0.2` | `9` | Best setting on Qwen3-8B (`cap = 1.49`) |
+| 2 | `5e-5` | `0.2` | `0.2` | `9` | Tighter cap (`1.12`) for an instruct model |
+| 3 | `5e-5` | `0.25` | `0.2` | `9` | Tighter still (`0.89`) |
+| 4 | `5e-5` | `0.1` | `0.2` | `9` | Wider cap (`2.23`, best on Qwen2.5-Math-1.5B and 7B) |
+| 5 | `5e-5` | `0.3` | `0.36` | `9` | Same cap (`1.49`), twice the pull back to the base model |
+| 6 | `5e-5` | `0.15` | `0.2` | `0.85` | Code instruct forgetting cutoff (`c_down = 4.10`) scaled to `beta = 0.15` |
+| 7 | `5e-5` | `0.15` | `0.2` | `0.28` | Raw code instruct `eps_high` (stronger low-`p_ref` cutoff) |
+| 8 | `3e-5` | `0.15` | `0.2` | `9` | Lower learning rate (`3e-5` was best on Qwen2.5-Math-7B) |
+
+**Qwen3-8B**: 6 TBFT runs around the best one so far, `lr = 5e-5, beta = 0.15, eps_low = 0.2` (Avg@16 39.09, Pass@16 63.59 at
 `t = 0.3`).
 
 ```bash
@@ -75,10 +86,12 @@ bash sweep_qwen3_additional.sh
 
 | Run | `lr` | `beta` | `eps_low` | Why |
 |---|---|---|---|---|
-| 1 | `5e-5` | `0.2` | `0.2` | Larger beta was better at both learning rates |
-| 2 | `5e-5` | `0.25` | `0.2` | Same direction, further |
-| 3 | `3e-5` | `0.2` | `0.2` | `3e-5` scored higher on MATH, Minerva and Olympiad at `beta = 0.15` |
-| 4 | `5e-5` | `0.3` | `0.36` | Twice the beta, while tokens stop training at the same point as in the best run |
+| 1 | `5e-5` | `0.2` | `0.2` | Larger beta was better at both learning rates (`cap = 1.12`) |
+| 2 | `5e-5` | `0.25` | `0.2` | Same direction, further (`cap = 0.89`) |
+| 3 | `5e-5` | `0.3` | `0.2` | Brackets the upper beta boundary at `5e-5` (`cap = 0.74`) |
+| 4 | `3e-5` | `0.2` | `0.2` | `3e-5` scored higher on MATH, Minerva and Olympiad at `beta = 0.15` |
+| 5 | `3e-5` | `0.25` | `0.2` | Completes the `2 lr x 5 beta` grid at `3e-5` |
+| 6 | `5e-5` | `0.3` | `0.36` | Twice the beta, while tokens stop training at the same point as in the best run |
 
 `eps_high` stays at `9` (no token reached it).
 

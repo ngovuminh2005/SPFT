@@ -18,7 +18,9 @@ OUT=outputs/math
 RUNS=(                      # "lr beta eps_low"
     "5e-5 0.2  0.2"         # cap 1.12: tighter than the best run (1.49)
     "5e-5 0.25 0.2"         # cap 0.89: tighter still
+    "5e-5 0.3  0.2"         # cap 0.74: brackets the upper beta boundary at lr 5e-5
     "3e-5 0.2  0.2"         # cap 1.12 at lr 3e-5 (stronger on MATH, Minerva and Olympiad at beta 0.15)
+    "3e-5 0.25 0.2"         # cap 0.89 at lr 3e-5 (completes the 2 lr x 5 beta grid)
     "5e-5 0.3  0.36"        # cap 1.49: same cap as the best run, 2x stronger pull back to the base model
 )
 SEED=2

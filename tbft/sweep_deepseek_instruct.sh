@@ -12,13 +12,16 @@ WANDB_PROJECT=sft_icml      # empty: log only to metrics.jsonl
 OUT=outputs/math
 
 # ---------------------------------------------------------------- what to run (one run per line, in this order)
-RUNS=(                      # "method", or "tbft beta eps_low eps_high"
+RUNS=(                      # "method", or "tbft lr beta eps_low eps_high"
     "base"                  # no training
-    "tbft 0.15 0.2  9"      # cap 1.49
-    "tbft 0.2  0.2  9"      # cap 1.12: tighter for an instruct model (SFT drops below base at lr 5e-5)
-    "tbft 0.25 0.2  9"      # cap 0.89: tighter still
-    "tbft 0.3  0.36 9"      # cap 1.49: same cap, 2x stronger pull back to the base model
-    "tbft 0.15 0.2  0.85"   # c_down 4.10: matches the forgetting cutoff of the code instruct setting (beta 0.06, eps_high 0.28)
+    "tbft 5e-5 0.15 0.2  9"     # cap 1.49: best on Qwen3-8B
+    "tbft 5e-5 0.2  0.2  9"     # cap 1.12: tighter for an instruct model (SFT drops below base at lr 5e-5)
+    "tbft 5e-5 0.25 0.2  9"     # cap 0.89: tighter still
+    "tbft 5e-5 0.1  0.2  9"     # cap 2.23: wider cap (best on Qwen2.5-Math-1.5B and 7B)
+    "tbft 5e-5 0.3  0.36 9"     # cap 1.49: same cap as 0.15, 2x stronger pull back to the base model
+    "tbft 5e-5 0.15 0.2  0.85"  # c_down 4.10: code instruct forgetting cutoff scaled to beta 0.15
+    "tbft 5e-5 0.15 0.2  0.28"  # c_down 1.65: raw code instruct eps_high (aggressive low-p_ref cutoff)
+    "tbft 3e-5 0.15 0.2  9"     # cap 1.49 at lr 3e-5 (won on Qwen2.5-Math-7B)
     "sft"
     "dft"
     "eaft"
@@ -29,7 +32,7 @@ RUNS=(                      # "method", or "tbft beta eps_low eps_high"
     "asft"                  # last: needs the most memory (a second copy of the model on every GPU)
 )
 SEED=2
-LR=5e-5
+DEFAULT_LR=5e-5
 ALPHA=1
 
 # ---------------------------------------------------------------- training
@@ -54,7 +57,8 @@ if [[ -s ../wandb_key.txt ]]; then export WANDB_API_KEY=$(tr -d '[:space:]' < ..
 NUM_GPUS=$(tr ',' '\n' <<< "$GPUS" | wc -l)
 
 for RUN in "${RUNS[@]}"; do
-    read -r METHOD BETA EPS_LOW EPS_HIGH <<< "$RUN"
+    read -r METHOD LR BETA EPS_LOW EPS_HIGH <<< "$RUN"
+    LR=${LR:-$DEFAULT_LR}
     NAME=${METHOD}_lr${LR}_s$SEED CKPT="" TBFT=() TEMPERATURES=("${BASELINE_TEMPERATURES[@]}")
     if [[ $METHOD == base ]]; then NAME=base CKPT=$MODEL; fi
     if [[ $METHOD == tbft ]]; then
