@@ -66,20 +66,21 @@ bash sweep_deepseek_instruct.sh
 
 The first run is the untrained model. PriFT reports Avg@16 16.17, Pass@16 47.45 for it at `t = 1.0`; check this before the rest.
 
-**Qwen3-8B**: 4 TBFT runs around the best one so far, `beta = 0.15, eps_low = 0.2` (Avg@16 39.09, Pass@16 63.59 at `t = 0.3`).
+**Qwen3-8B**: 4 TBFT runs around the best one so far, `lr = 5e-5, beta = 0.15, eps_low = 0.2` (Avg@16 39.09, Pass@16 63.59 at
+`t = 0.3`).
 
 ```bash
 bash sweep_qwen3_additional.sh
 ```
 
-| Run | `beta` | `eps_low` | Why |
-|---|---|---|---|
-| 1 | `0.2` | `0.2` | Larger beta was better at both learning rates |
-| 2 | `0.25` | `0.2` | Same direction, further |
-| 3 | `0.2` | `0.26` | Larger beta, but tokens stop training at the same point as in the best run |
-| 4 | `0.3` | `0.36` | Same, further |
+| Run | `lr` | `beta` | `eps_low` | Why |
+|---|---|---|---|---|
+| 1 | `5e-5` | `0.2` | `0.2` | Larger beta was better at both learning rates |
+| 2 | `5e-5` | `0.25` | `0.2` | Same direction, further |
+| 3 | `3e-5` | `0.2` | `0.2` | `3e-5` scored higher on MATH, Minerva and Olympiad at `beta = 0.15` |
+| 4 | `5e-5` | `0.3` | `0.36` | Twice the beta, while tokens stop training at the same point as in the best run |
 
-The learning rate stays at `5e-5` (`3e-5` made little difference) and `eps_high` at `9` (no token reached it).
+`eps_high` stays at `9` (no token reached it).
 
 **PriFT on Qwen3-8B and Qwen2.5-Math-7B**: PriFT-mass and PriFT-prob with the same seed and settings as the TBFT runs (4 runs),
 evaluated at `t = 1.0`.

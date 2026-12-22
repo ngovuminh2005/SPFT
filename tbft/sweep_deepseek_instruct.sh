@@ -14,11 +14,11 @@ OUT=outputs/math
 # ---------------------------------------------------------------- what to run (one run per line, in this order)
 RUNS=(                      # "method", or "tbft beta eps_low eps_high"
     "base"                  # no training
-    "tbft 0.15 0.2  9"
-    "tbft 0.1  0.2  9"
-    "tbft 0.2  0.2  9"
-    "tbft 0.3  0.36 9"
-    "tbft 0.15 0.2  0.28"   # small eps_high: best for the instruct model of the code experiments
+    "tbft 0.15 0.2  9"      # cap 1.49
+    "tbft 0.2  0.2  9"      # cap 1.12: tighter for an instruct model (SFT drops below base at lr 5e-5)
+    "tbft 0.25 0.2  9"      # cap 0.89: tighter still
+    "tbft 0.3  0.36 9"      # cap 1.49: same cap, 2x stronger pull back to the base model
+    "tbft 0.15 0.2  0.85"   # c_down 4.10: matches the forgetting cutoff of the code instruct setting (beta 0.06, eps_high 0.28)
     "sft"
     "dft"
     "eaft"
