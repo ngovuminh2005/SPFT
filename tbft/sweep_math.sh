@@ -13,8 +13,8 @@ OUT=outputs/math
 
 # ---------------------------------------------------------------- sweep (every combination is run)
 SEEDS=(2)
-LRS=(5e-5 3e-5)             # best and second best run on Qwen2.5-Math-1.5B; the TBFT values below are those of both
-BETAS=(0.1)
+LRS=(5e-5 3e-5)             # best on Qwen2.5-Math-1.5B: lr 5e-5, beta 0.1; second: lr 3e-5, beta 0.1
+BETAS=(0.1 0.07 0.15)       # the best value first, then one below and one above
 ALPHAS=(1)
 EPS_LOWS=(0.2)
 EPS_HIGHS=(9)

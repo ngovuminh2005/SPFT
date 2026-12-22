@@ -38,13 +38,13 @@ Model truyền qua dòng lệnh, các tham số còn lại chỉnh ở đầu fi
 | `KEEP_CKPT` | `1` | `0`: xóa checkpoint sau khi eval để đỡ tốn ổ đĩa |
 | `WANDB_PROJECT` | `sft_icml` | Tên project wandb, để trống nếu không dùng |
 | `LRS` | `5e-5 3e-5` | Learning rate |
-| `BETAS` | `0.1` | Độ bám model gốc: `beta` lớn thì bám chặt hơn, nhỏ thì học tự do hơn |
+| `BETAS` | `0.1 0.07 0.15` | Độ bám model gốc: `beta` lớn thì bám chặt hơn, nhỏ thì học tự do hơn |
 | `ALPHAS` | `1` | Dạng hàm loss: `alpha` lớn thì tăng trọng số cho token lệch xa model gốc |
 | `EPS_LOWS` | `0.2` | Ngưỡng ngừng học token đã vượt model gốc: lớn thì học lâu hơn |
 | `EPS_HIGHS` | `9` | Ngưỡng bỏ qua token tụt quá xa model gốc: lớn thì ít bỏ qua hơn |
 
-Giá trị mặc định của TBFT là bộ tốt nhất đã tune trên Qwen2.5-Math-1.5B. Muốn tune thêm thì điền nhiều giá trị, script chạy mọi tổ
-hợp, ví dụ `BETAS=(0.05 0.1 0.2)`. Nên chỉnh `LRS` và `BETAS` trước.
+Bộ tốt nhất đã tune trên Qwen2.5-Math-1.5B là `lr = 5e-5, beta = 0.1` (được chạy đầu tiên), các giá trị còn lại quét xung quanh nó.
+Script chạy mọi tổ hợp: mặc định 2 lr x 3 beta = 6 run cho mỗi model. Muốn tune thêm hoặc bớt thì sửa các danh sách này.
 
 Chạy lần lượt từng model:
 
