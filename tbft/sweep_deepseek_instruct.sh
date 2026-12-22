@@ -41,7 +41,8 @@ WARMUP=0.1
 WEIGHT_DECAY=0.01
 
 # ---------------------------------------------------------------- evaluation
-TEMPERATURES=(0.3 1.0)      # 1.0 is the temperature of the PriFT paper
+BASELINE_TEMPERATURES=(1.0) # untrained model and baselines: the temperature of the PriFT paper
+TBFT_TEMPERATURES=(0.3 1.0)
 N_SAMPLES=16
 
 # ================================================================
@@ -54,11 +55,12 @@ NUM_GPUS=$(tr ',' '\n' <<< "$GPUS" | wc -l)
 
 for RUN in "${RUNS[@]}"; do
     read -r METHOD BETA EPS_LOW EPS_HIGH <<< "$RUN"
-    NAME=${METHOD}_lr${LR}_s$SEED CKPT="" TBFT=()
+    NAME=${METHOD}_lr${LR}_s$SEED CKPT="" TBFT=() TEMPERATURES=("${BASELINE_TEMPERATURES[@]}")
     if [[ $METHOD == base ]]; then NAME=base CKPT=$MODEL; fi
     if [[ $METHOD == tbft ]]; then
         NAME=tbft_lr${LR}_b${BETA}_a${ALPHA}_el${EPS_LOW}_eh${EPS_HIGH}_s$SEED
         TBFT=(--tbft_beta "$BETA" --tbft_alpha "$ALPHA" --tbft_eps_low "$EPS_LOW" --tbft_eps_high "$EPS_HIGH")
+        TEMPERATURES=("${TBFT_TEMPERATURES[@]}")
     fi
     DIR=$OUT/$(basename "$MODEL")/$NAME
 

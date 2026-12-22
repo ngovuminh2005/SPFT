@@ -57,8 +57,8 @@ bash sweep_math.sh Qwen/Qwen3-8B-Base
 
 Set `GPUS` at the top of each script. The runs are listed in `RUNS`; delete a line to leave that run out.
 
-**DeepSeekMath-7B-Instruct**: the untrained model, 8 baselines and 5 TBFT runs, evaluated at `t = 0.3` and `t = 1.0` (the PriFT
-paper uses `t = 1.0`).
+**DeepSeekMath-7B-Instruct**: the untrained model, 8 baselines and 5 TBFT runs. The untrained model and the baselines are
+evaluated at `t = 1.0`, as in the PriFT paper; TBFT at `t = 0.3` and `t = 1.0`.
 
 ```bash
 bash sweep_deepseek_instruct.sh
@@ -82,7 +82,7 @@ bash sweep_qwen3_additional.sh
 The learning rate stays at `5e-5` (`3e-5` made little difference) and `eps_high` at `9` (no token reached it).
 
 **PriFT on Qwen3-8B and Qwen2.5-Math-7B**: PriFT-mass and PriFT-prob with the same seed and settings as the TBFT runs (4 runs),
-evaluated at `t = 0.3` and `t = 1.0`.
+evaluated at `t = 1.0`.
 
 ```bash
 bash sweep_qwen_prift.sh

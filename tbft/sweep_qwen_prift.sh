@@ -24,7 +24,7 @@ WARMUP=0.1
 WEIGHT_DECAY=0.01
 
 # ---------------------------------------------------------------- evaluation
-TEMPERATURES=(0.3 1.0)      # 1.0 is the temperature of the PriFT paper
+TEMPERATURES=(1.0)          # the temperature of the PriFT paper
 N_SAMPLES=16
 
 # ================================================================
