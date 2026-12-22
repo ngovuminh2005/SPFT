@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DeepSeekMath-7B-Instruct on math (23/12/2026): the untrained model, all baselines, and TBFT.
+# DeepSeekMath-7B-Instruct sweep on NuminaMath-CoT 100k (1 epoch).
 # Run: bash sweep_deepseek_instruct.sh
 
 MODEL=deepseek-ai/deepseek-math-7b-instruct
@@ -11,17 +11,24 @@ KEEP_CKPT=1                 # 0: delete each checkpoint after its evaluation (ab
 WANDB_PROJECT=sft_icml      # empty: log only to metrics.jsonl
 OUT=outputs/math
 
-# ---------------------------------------------------------------- what to run (one run per line, in this order)
-RUNS=(                      # "method", or "tbft lr beta eps_low eps_high"
-    "base"                  # no training
-    "tbft 5e-5 0.15 0.2  9"     # cap 1.49: best on Qwen3-8B
-    "tbft 5e-5 0.2  0.2  9"     # cap 1.12: tighter for an instruct model (SFT drops below base at lr 5e-5)
-    "tbft 5e-5 0.25 0.2  9"     # cap 0.89: tighter still
-    "tbft 5e-5 0.1  0.2  9"     # cap 2.23: wider cap (best on Qwen2.5-Math-1.5B and 7B)
-    "tbft 5e-5 0.3  0.36 9"     # cap 1.49: same cap as 0.15, 2x stronger pull back to the base model
-    "tbft 5e-5 0.15 0.2  0.85"  # c_down 4.10: code instruct forgetting cutoff scaled to beta 0.15
-    "tbft 5e-5 0.15 0.2  0.28"  # c_down 1.65: raw code instruct eps_high (aggressive low-p_ref cutoff)
-    "tbft 3e-5 0.15 0.2  9"     # cap 1.49 at lr 3e-5 (won on Qwen2.5-Math-7B)
+# ---------------------------------------------------------------- runs ("method", or "tbft lr beta eps_low eps_high")
+RUNS=(
+    "base"
+    "tbft 5e-5 0.15 0.2  9"
+    "tbft 5e-5 0.2  0.2  9"
+    "tbft 5e-5 0.25 0.2  9"
+    "tbft 5e-5 0.3  0.2  9"
+    "tbft 5e-5 0.1  0.2  9"
+    "tbft 5e-5 0.07 0.2  9"
+    "tbft 3e-5 0.1  0.2  9"
+    "tbft 3e-5 0.15 0.2  9"
+    "tbft 3e-5 0.2  0.2  9"
+    "tbft 3e-5 0.25 0.2  9"
+    "tbft 2e-5 0.15 0.2  9"
+    "tbft 5e-5 0.3  0.36 9"
+    "tbft 5e-5 0.15 0.2  0.85"
+    "tbft 5e-5 0.2  0.2  0.85"
+    "tbft 5e-5 0.15 0.2  0.28"
     "sft"
     "dft"
     "eaft"
@@ -29,7 +36,7 @@ RUNS=(                      # "method", or "tbft lr beta eps_low eps_high"
     "talr"
     "prift_prob"
     "prift_mass"
-    "asft"                  # last: needs the most memory (a second copy of the model on every GPU)
+    "asft"
 )
 SEED=2
 DEFAULT_LR=5e-5

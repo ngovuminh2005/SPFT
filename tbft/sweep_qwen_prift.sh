@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PriFT on Qwen2.5-Math-7B and Qwen3-8B (23/12/2026), with the same training, seed and evaluation as the TBFT runs.
+# PriFT sweep on Qwen3-8B-Base and Qwen2.5-Math-7B (NuminaMath-CoT 100k, 1 epoch).
 # Run: bash sweep_qwen_prift.sh
 
 # ---------------------------------------------------------------- machine

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Additional TBFT runs on Qwen3-8B (23/12/2026), around its best setting. Same training and evaluation as sweep_math.sh.
+# Additional TBFT sweep on Qwen3-8B-Base (NuminaMath-CoT 100k, 1 epoch).
 # Run: bash sweep_qwen3_additional.sh
 
 MODEL=Qwen/Qwen3-8B-Base
@@ -11,19 +11,16 @@ KEEP_CKPT=1                 # 0: delete each checkpoint after its evaluation (ab
 WANDB_PROJECT=sft_icml      # empty: log only to metrics.jsonl
 OUT=outputs/math
 
-# ---------------------------------------------------------------- sweep (one run per line)
-# Best so far: lr 5e-5, beta 0.15, eps_low 0.2 (Avg@16 39.09, Pass@16 63.59 at t = 0.3); lr 3e-5, beta 0.15 scored higher on
-# MATH, Minerva and Olympiad (38.53 overall). A token stops training once its log-odds are cap = -ln(1 - eps_low) / beta above
-# the base model.
-RUNS=(                      # "lr beta eps_low eps_high"
-    "5e-5 0.2  0.2  9"      # cap 1.12: tighter than the best run (1.49)
-    "5e-5 0.25 0.2  9"      # cap 0.89: tighter still
-    "5e-5 0.3  0.2  9"      # cap 0.74: brackets the upper beta boundary at lr 5e-5
-    "3e-5 0.2  0.2  9"      # cap 1.12 at lr 3e-5 (stronger on MATH, Minerva and Olympiad at beta 0.15)
-    "3e-5 0.25 0.2  9"      # cap 0.89 at lr 3e-5
-    "3e-5 0.3  0.2  9"      # cap 0.74 at lr 3e-5 (completes the 2 lr x 6 beta grid)
-    "5e-5 0.3  0.36 9"      # cap 1.49: same cap as the best run, 2x stronger pull back to the base model
-    "5e-5 0.15 0.2  0.85"   # cap 1.49, c_down 4.10: filters extreme conflicting low-p_ref tokens
+# ---------------------------------------------------------------- runs ("lr beta eps_low eps_high")
+RUNS=(
+    "5e-5 0.2  0.2  9"
+    "5e-5 0.25 0.2  9"
+    "5e-5 0.3  0.2  9"
+    "3e-5 0.2  0.2  9"
+    "3e-5 0.25 0.2  9"
+    "3e-5 0.3  0.2  9"
+    "5e-5 0.3  0.36 9"
+    "5e-5 0.15 0.2  0.85"
 )
 SEED=2
 ALPHA=1
