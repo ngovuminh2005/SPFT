@@ -1,6 +1,6 @@
 # TBFT sweep on math (NuminaMath-CoT 100k)
 
-Tunes TBFT on Qwen2.5-Math-7B, Qwen3-8B and DeepSeekMath-7B. Each run trains for 1 epoch, evaluates at `t = 0.3`, and logs both to
+Tunes TBFT on Qwen2.5-Math-7B, Qwen3-8B and DeepSeekMath-7B-Instruct. Each run trains for 1 epoch, evaluates at `t = 0.3`, and logs both to
 the same wandb run.
 
 ## 1. Install
@@ -49,12 +49,36 @@ combination is run: by default 2 learning rates x 3 betas = 6 runs per model.
 ```bash
 bash sweep_math.sh Qwen/Qwen2.5-Math-7B
 bash sweep_math.sh Qwen/Qwen3-8B-Base
-bash sweep_math.sh deepseek-ai/deepseek-math-7b-base
+bash sweep_math.sh deepseek-ai/deepseek-math-7b-instruct
 ```
 
 > If a sweep stops, run the same command again. Finished runs are skipped.
 
-## 4. Results
+## 4. Additional runs (23/12/2026)
+
+**DeepSeekMath-7B-Instruct**, instead of the base model used before (6 runs):
+
+```bash
+bash sweep_math.sh deepseek-ai/deepseek-math-7b-instruct
+```
+
+**Qwen3-8B**, closer to its best run so far, `lr = 5e-5, beta = 0.15` (Avg@16 39.09, Pass@16 63.59 at `t = 0.3`):
+
+```bash
+bash sweep_qwen3_additional.sh
+```
+
+| Run | lr | beta |
+|---|---|---|
+| 1 | `5e-5` | `0.17` |
+| 2 | `5e-5` | `0.2` |
+| 3 | `5e-5` | `0.13` |
+| 4 | `4e-5` | `0.15` |
+| 5 | `6e-5` | `0.15` |
+
+The other parameters are unchanged. Set `GPUS` at the top of `sweep_qwen3_additional.sh` too; the runs are listed there in `RUNS`.
+
+## 5. Results
 
 ```bash
 python results.py outputs/math

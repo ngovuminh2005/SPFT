@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # TBFT sweep on math: train on NuminaMath-CoT 100k (1 epoch), then evaluate on five math sets.
-# Run: bash sweep_math.sh <model>     e.g. Qwen/Qwen2.5-Math-7B, Qwen/Qwen3-8B-Base, deepseek-ai/deepseek-math-7b-base
+# Run: bash sweep_math.sh <model>     e.g. Qwen/Qwen2.5-Math-7B, Qwen/Qwen3-8B-Base, deepseek-ai/deepseek-math-7b-instruct
 
 MODEL=${1:?usage: bash sweep_math.sh <model>}
 
