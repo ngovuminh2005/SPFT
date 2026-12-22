@@ -1,0 +1,6 @@
+/env/
+/data/
+/cache/
+/outputs/
+/wandb/
+__pycache__/

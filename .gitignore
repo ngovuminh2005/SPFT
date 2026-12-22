@@ -16,3 +16,29 @@ __pycache__/
 
 # Downloaded binary packages
 *.whl*
+/env/
+/verl/experiments/mt_mechanism/results/
+/verl/experiments/mt_mechanism/data/probe_base_*.pt
+/verl/experiments/mt_mechanism/data/train_seqfilter.parquet
+wandb_key.txt
+hf_token.txt
+
+# Secrets and scratch
+hf_token.txt
+/.tmp/
+/.ruff_cache/
+
+# Reference repos (shallow clones, see benchmarks/README.md) and benchmark data / venvs
+/third_party/*/
+/benchmarks/*/data
+/benchmarks/*/venv/
+
+# Documents, notes and keys (local only)
+/docs/
+/papers/
+*.pdf
+CLAUDE.md
+*wandb_key*
+*api_key*
+.netrc
+.env
