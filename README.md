@@ -77,23 +77,23 @@ The first run is the untrained model. PriFT reports Avg@16 16.17, Pass@16 47.45 
 | 7 | `5e-5` | `0.15` | `0.2` | `0.28` | Raw code instruct `eps_high` (stronger low-`p_ref` cutoff) |
 | 8 | `3e-5` | `0.15` | `0.2` | `9` | Lower learning rate (`3e-5` was best on Qwen2.5-Math-7B) |
 
-**Qwen3-8B**: 6 TBFT runs around the best one so far, `lr = 5e-5, beta = 0.15, eps_low = 0.2` (Avg@16 39.09, Pass@16 63.59 at
-`t = 0.3`).
+**Qwen3-8B**: 8 TBFT runs around the best one so far, `lr = 5e-5, beta = 0.15, eps_low = 0.2, eps_high = 9` (Avg@16 39.09,
+Pass@16 63.59 at `t = 0.3`).
 
 ```bash
 bash sweep_qwen3_additional.sh
 ```
 
-| Run | `lr` | `beta` | `eps_low` | Why |
-|---|---|---|---|---|
-| 1 | `5e-5` | `0.2` | `0.2` | Larger beta was better at both learning rates (`cap = 1.12`) |
-| 2 | `5e-5` | `0.25` | `0.2` | Same direction, further (`cap = 0.89`) |
-| 3 | `5e-5` | `0.3` | `0.2` | Brackets the upper beta boundary at `5e-5` (`cap = 0.74`) |
-| 4 | `3e-5` | `0.2` | `0.2` | `3e-5` scored higher on MATH, Minerva and Olympiad at `beta = 0.15` |
-| 5 | `3e-5` | `0.25` | `0.2` | Completes the `2 lr x 5 beta` grid at `3e-5` |
-| 6 | `5e-5` | `0.3` | `0.36` | Twice the beta, while tokens stop training at the same point as in the best run |
-
-`eps_high` stays at `9` (no token reached it).
+| Run | `lr` | `beta` | `eps_low` | `eps_high` | Why |
+|---|---|---|---|---|---|
+| 1 | `5e-5` | `0.2` | `0.2` | `9` | Larger beta was better at both learning rates (`cap = 1.12`) |
+| 2 | `5e-5` | `0.25` | `0.2` | `9` | Same direction, further (`cap = 0.89`) |
+| 3 | `5e-5` | `0.3` | `0.2` | `9` | Brackets the upper beta boundary at `5e-5` (`cap = 0.74`) |
+| 4 | `3e-5` | `0.2` | `0.2` | `9` | `3e-5` scored higher on MATH, Minerva and Olympiad at `beta = 0.15` |
+| 5 | `3e-5` | `0.25` | `0.2` | `9` | Tighter cap at `3e-5` (`cap = 0.89`) |
+| 6 | `3e-5` | `0.3` | `0.2` | `9` | Completes the symmetric `2 lr x 6 beta` grid (`cap = 0.74`) |
+| 7 | `5e-5` | `0.3` | `0.36` | `9` | Twice the beta, while tokens stop training at the same point as in the best run |
+| 8 | `5e-5` | `0.15` | `0.2` | `0.85` | Filters extreme conflicting low-`p_ref` tokens (`c_down = 4.10`) |
 
 **PriFT on Qwen3-8B and Qwen2.5-Math-7B**: PriFT-mass and PriFT-prob with the same seed and settings as the TBFT runs (4 runs),
 evaluated at `t = 1.0`.
