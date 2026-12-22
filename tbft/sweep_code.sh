@@ -55,10 +55,11 @@ run() {  # run <run folder> <method> [extra training arguments]
             --lr $LR --epochs $EPOCHS --warmup_ratio $WARMUP --weight_decay $WEIGHT_DECAY \
             --batch_size $BATCH_SIZE --micro_batch_size $MICRO_BATCH_SIZE --max_length $MAX_LENGTH \
             --tokens_per_forward $TOKENS_PER_FORWARD \
-            --wandb_project "$WANDB_PROJECT" --run_name "$dir" "$@" 2>&1 | tee "$dir/train.log"
+            --wandb_project "$WANDB_PROJECT" "$@" 2>&1 | tee "$dir/train.log"
     fi
     python eval/code_eval.py --model "$ckpt" --output_dir "$dir/eval_t$TEMPERATURE" --lcb_dir data/lcb \
         --temperature $TEMPERATURE --n $N_SAMPLES 2>&1 | tee "$dir/eval.log"
+    if [[ -n $WANDB_PROJECT ]]; then python src/wandb_utils.py "$WANDB_PROJECT" "$dir" "$dir/eval_t$TEMPERATURE"; fi   # same wandb run
     if [[ $KEEP_CKPT == 0 && $method != base ]]; then rm -r "$dir/ckpt"; fi
 }
 

@@ -42,3 +42,6 @@ CLAUDE.md
 *api_key*
 .netrc
 .env
+
+# Original DFT/verl code: not used by tbft/
+/verl/

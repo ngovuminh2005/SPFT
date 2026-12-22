@@ -22,6 +22,7 @@ from transformers import (AutoModelForCausalLM, AutoTokenizer, get_cosine_schedu
 from data import SFTData, StepSampler, build_pack, plan_packs
 from losses import CACHED_REFERENCE, METHODS, kl_to_reference, token_ce, token_weights, topk_entropy
 from reference import cache_directory, load_or_build
+from wandb_utils import start_run
 
 ASFT_KL = 0.05
 
@@ -47,7 +48,6 @@ def parse_args():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--no_gradient_checkpointing", action="store_true", help="faster, needs more memory")
     ap.add_argument("--wandb_project", default="", help="empty: only metrics.jsonl")
-    ap.add_argument("--run_name", default="")
     ap.add_argument("--tbft_beta", type=float, default=0.1)
     ap.add_argument("--tbft_alpha", type=float, default=1.0)
     ap.add_argument("--tbft_eps_low", type=float, default=0.2)
@@ -149,13 +149,7 @@ def main():
             json.dump({**vars(args), "gpus": world}, f, indent=2)
         log_file = open(f"{args.output_dir}/metrics.jsonl", "w")
         if args.wandb_project:
-            import wandb
-            options = dict(project=args.wandb_project, name=args.run_name or None, config=vars(args))
-            try:
-                wandb.init(**options)
-            except Exception as e:  # not logged in or no network: do not lose the run
-                print(f"wandb online failed ({type(e).__name__}), logging offline; upload later with `wandb sync`", flush=True)
-                wandb.init(**options, mode="offline")
+            wandb = start_run(args.wandb_project, args.output_dir, config=vars(args))
 
     for step, samples in enumerate(loader, 1):
         start = time.time()
