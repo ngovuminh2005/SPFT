@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# PriFT on Qwen2.5-Math-7B and Qwen3-8B (23/12/2026), with the same training, seed and evaluation as the TBFT runs.
+# Run: bash sweep_qwen_prift.sh
+
+# ---------------------------------------------------------------- machine
+GPUS=0,1,2,3                # 1, 2, 4, 8, 16 or 32 GPUs
+TOKENS_PER_FORWARD=8192     # lower it if training runs out of memory (does not change the result)
+KEEP_CKPT=1                 # 0: delete each checkpoint after its evaluation (about 16 GB each)
+WANDB_PROJECT=sft_icml      # empty: log only to metrics.jsonl
+OUT=outputs/math
+
+# ---------------------------------------------------------------- what to run (every combination)
+MODELS=(Qwen/Qwen3-8B-Base Qwen/Qwen2.5-Math-7B)
+METHODS=(prift_mass prift_prob)
+SEED=2
+LR=5e-5
+
+# ---------------------------------------------------------------- training
+EPOCHS=1
+BATCH_SIZE=256              # global, split over the GPUs
+MICRO_BATCH_SIZE=8
+MAX_LENGTH=2048
+WARMUP=0.1
+WEIGHT_DECAY=0.01
+
+# ---------------------------------------------------------------- evaluation
+TEMPERATURES=(0.3 1.0)      # 1.0 is the temperature of the PriFT paper
+N_SAMPLES=16
+
+# ================================================================
+set -euo pipefail
+cd "$(dirname "$0")"
+export PATH="$PWD/env/bin:$PATH"
+export CUDA_VISIBLE_DEVICES=$GPUS PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True TOKENIZERS_PARALLELISM=false
+if [[ -s ../wandb_key.txt ]]; then export WANDB_API_KEY=$(tr -d '[:space:]' < ../wandb_key.txt); fi   # else `wandb login`
+NUM_GPUS=$(tr ',' '\n' <<< "$GPUS" | wc -l)
+
+for MODEL in "${MODELS[@]}"; do
+for METHOD in "${METHODS[@]}"; do
+    DIR=$OUT/$(basename "$MODEL")/${METHOD}_lr${LR}_s$SEED
+
+    TODO=()
+    for T in "${TEMPERATURES[@]}"; do if [[ ! -f $DIR/eval_t$T/summary.json ]]; then TODO+=("$T"); fi; done
+    if [[ ${#TODO[@]} == 0 ]]; then echo "skip $DIR (done)"; continue; fi
+    echo "=== $DIR"
+    mkdir -p "$DIR"
+
+    # 1. train
+    if [[ ! -f $DIR/ckpt/config.json ]]; then
+        torchrun --standalone --nproc_per_node="$NUM_GPUS" src/train.py \
+            --model "$MODEL" --method "$METHOD" --seed "$SEED" --lr "$LR" \
+            --train_file data/math.parquet --output_dir "$DIR" --cache_dir cache --prompt_format chat \
+            --epochs $EPOCHS --warmup_ratio $WARMUP --weight_decay $WEIGHT_DECAY \
+            --batch_size $BATCH_SIZE --micro_batch_size $MICRO_BATCH_SIZE --max_length $MAX_LENGTH \
+            --tokens_per_forward $TOKENS_PER_FORWARD --wandb_project "$WANDB_PROJECT" 2>&1 | tee "$DIR/train.log"
+    fi
+
+    # 2. evaluate, and add the scores to the wandb run of the training
+    for T in "${TODO[@]}"; do
+        python eval/math_eval.py --model "$DIR/ckpt" --output_dir "$DIR/eval_t$T" --prompt qwen-boxed \
+            --temperature "$T" --n $N_SAMPLES 2>&1 | tee "$DIR/eval_t$T.log"
+        if [[ -n $WANDB_PROJECT ]]; then python src/wandb_utils.py "$WANDB_PROJECT" "$DIR" "$DIR/eval_t$T"; fi
+    done
+
+    if [[ $KEEP_CKPT == 0 ]]; then rm -r "$DIR/ckpt"; fi
+done; done
+python results.py "$OUT"

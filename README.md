@@ -81,6 +81,20 @@ bash sweep_qwen3_additional.sh
 
 The learning rate stays at `5e-5` (`3e-5` made little difference) and `eps_high` at `9` (no token reached it).
 
+**PriFT on Qwen3-8B and Qwen2.5-Math-7B**: PriFT-mass and PriFT-prob with the same seed and settings as the TBFT runs (4 runs),
+evaluated at `t = 0.3` and `t = 1.0`.
+
+```bash
+bash sweep_qwen_prift.sh
+```
+
+| PriFT paper, `t = 1.0` (Avg@16 / Pass@16) | Qwen3-8B | Qwen2.5-Math-7B |
+|---|---|---|
+| PriFT-mass | 39.21 / 65.58 | 40.67 / 69.60 |
+| PriFT-prob | 36.65 / 63.77 | 39.65 / 68.62 |
+
+All runs use seed 2.
+
 ## 5. Results
 
 ```bash
