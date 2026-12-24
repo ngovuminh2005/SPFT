@@ -60,6 +60,8 @@ Set `GPUS` at the top of each script. Edit `RUNS` (or `MODELS` / `METHODS`) to r
 bash sweep_deepseek_instruct.sh   # DeepSeekMath-7B-Instruct: base, 15 TBFT runs, 8 baselines
 bash sweep_qwen3_additional.sh    # Qwen3-8B-Base: 8 additional TBFT runs
 bash sweep_qwen_prift.sh          # Qwen3-8B-Base and Qwen2.5-Math-7B: PriFT-mass and PriFT-prob
+bash sweep_qwen3_additional_p16.sh   # Qwen3-8B-Base: 20 additional TBFT runs for pass@16, eval at t = 0.3 and t = 0.5
+bash sweep_qwen25_additional_p16.sh  # Qwen2.5-Math-7B: 20 additional TBFT runs for pass@16, eval at t = 0.3 and t = 0.5
 ```
 
 ## 5. Results
