@@ -1,4 +1,5 @@
 """Data-parallel vLLM generation: one engine per visible GPU, prompts split evenly over the engines."""
+import json
 import multiprocessing as mp
 import os
 import pickle
@@ -11,6 +12,18 @@ def visible_gpus():
     if devices:
         return devices.split(",")
     return subprocess.check_output(["nvidia-smi", "--query-gpu=index", "--format=csv,noheader"], text=True).split()
+
+
+def architecture_override(model):
+    """Checkpoints trained on several GPUs were saved with the class name of FSDP2 (FSDPQwen2ForCausalLM), which vLLM cannot
+    load. Returns the engine argument that gives the real name; the checkpoint itself is not changed."""
+    path = f"{model}/config.json"
+    if not os.path.isfile(path):  # a Hugging Face id
+        return {}
+    with open(path) as f:
+        names = json.load(f).get("architectures") or []
+    fixed = [name.removeprefix("FSDP") for name in names]
+    return {"hf_overrides": {"architectures": fixed}} if fixed != names else {}
 
 
 def _worker(model, jobs, engine_args, seed, out_path):
@@ -31,7 +44,7 @@ def generate(model, jobs, seed=0, **engine_args):
     """``jobs``: list of {"prompts": [...], "sampling": {SamplingParams arguments}}. Returns, per job, a list with the
     ``n`` sampled texts of every prompt."""
     gpus = visible_gpus()
-    engine_args = {"gpu_memory_utilization": 0.9, **engine_args}
+    engine_args = {"gpu_memory_utilization": 0.9, **architecture_override(model), **engine_args}
     context = mp.get_context("spawn")
     original = os.environ.get("CUDA_VISIBLE_DEVICES")
     with tempfile.TemporaryDirectory() as tmp:

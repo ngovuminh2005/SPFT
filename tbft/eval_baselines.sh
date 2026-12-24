@@ -12,7 +12,7 @@
 GPUS=${GPUS:-0}
 TASK=${TASK:-math}                       # math | code | medical
 ROOTS=${ROOTS:-outputs/$TASK}            # space-separated root directories to scan
-WANDB_PROJECT=${WANDB_PROJECT:-sft_icml} # empty string disables W&B upload
+WANDB_PROJECT=${WANDB_PROJECT-sft_icml}  # empty string disables W&B upload
 BASELINES_ONLY=${BASELINES_ONLY:-1}      # 1: skip tbft runs; 0: evaluate every discovered ckpt
 
 # Task-specific evaluation defaults (matching PriFT / TBFT paper protocols)

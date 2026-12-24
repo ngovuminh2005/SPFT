@@ -276,9 +276,11 @@ def infer_math_prompt(item: CheckpointItem, override: str | None) -> str:
         return override
     pf = str(item.args_json.get("prompt_format", "")).lower()
     hint = f"{item.base_model} {item.run_name} {item.ckpt_dir}".lower()
-    if pf == "deepseek" or "deepseek" in hint:
+    if pf == "deepseek" or (not pf and "deepseek" in hint):
         return "deepseek-math"
-    return "qwen-boxed"
+    if pf == "chat" or (not pf and "qwen" in hint):
+        return "qwen-boxed"
+    raise ValueError(f"no math prompt known for prompt_format={pf or None}, model={item.base_model}; choose one with --prompt")
 
 
 def infer_medical_prompt_format(item: CheckpointItem, override: str | None) -> str:
@@ -423,6 +425,12 @@ def format_temp(t: float) -> str:
     return f"{t:g}" if t != int(t) else f"{t:.1f}"
 
 
+def eval_folder(item: CheckpointItem, temperature: float, limit: int | None) -> Path:
+    """Smoke tests (--limit) get their own folder: in eval_t* they would pass for the full evaluation."""
+    name = f"eval_t{format_temp(temperature)}"
+    return item.run_dir / (name if limit is None else f"smoke{limit}_{name}")
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Evaluate trained baseline checkpoints and upload scores to W&B.")
     ap.add_argument("--task", default="math", choices=("math", "code", "medical"))
@@ -440,7 +448,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--prompt-format", default=None, choices=("chat", "alpaca"), help="Override medical prompt_format")
     ap.add_argument("--lcb-dir", default=str(TBFT_DIR / "data" / "lcb"), help="LiveCodeBench directory (for --task code)")
     ap.add_argument("--medical-data", default=str(TBFT_DIR / "data" / "medical_eval.json"), help="Medical eval json (for --task medical)")
-    ap.add_argument("--limit", type=int, default=None, help="Limit problems per dataset (for smoke tests)")
+    ap.add_argument("--limit", type=int, default=None, help="Problems per dataset, for smoke tests: saved in smoke<N>_eval_t*/, never uploaded")
     ap.add_argument("--wandb-project", default="sft_icml", help="W&B project name (empty string disables W&B)")
     ap.add_argument("--wandb-entity", default=None, help="Optional W&B entity/team")
     ap.add_argument("--wandb-tags", nargs="*", default=[], help="Extra W&B tags for newly created runs")
@@ -456,6 +464,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.n = defaults["n"]
     if args.max_tokens is None:
         args.max_tokens = 4096 if args.task == "math" else 2048
+    if args.limit is not None:
+        args.wandb_project = ""
     if not args.roots and not args.ckpts:
         args.roots = [str(TBFT_DIR / "outputs" / args.task)]
     return args
@@ -511,10 +521,15 @@ def main(argv: list[str] | None = None) -> int:
     for it in items:
         for t in args.temperatures:
             t_str = format_temp(t)
-            eval_dir = it.run_dir / f"eval_t{t_str}"
+            eval_dir = eval_folder(it, t, args.limit)
             summary_path = eval_dir / "summary.json"
             uploaded_marker = eval_dir / ".wandb_uploaded"
-            cmd = build_eval_command(it, args, t, eval_dir)
+            try:
+                cmd = build_eval_command(it, args, t, eval_dir)
+            except ValueError as exc:  # unknown prompt: report it, evaluate the other checkpoints
+                print(f"[ERROR] {it.run_name}: {exc}", file=sys.stderr, flush=True)
+                failures.append((f"{it.run_name}@t{t_str}", str(exc)))
+                continue
 
             if args.dry_run:
                 status = "EXISTS" if summary_path.is_file() and not args.force else "EVAL"
@@ -525,7 +540,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.force or not summary_path.is_file():
                 print(f"\n=== Evaluating {it.run_name} (t={t_str}) ===", flush=True)
                 it.run_dir.mkdir(parents=True, exist_ok=True)
-                log_path = it.run_dir / f"eval_t{t_str}.log"
+                log_path = it.run_dir / f"{eval_dir.name}.log"
                 try:
                     with open(log_path, "w", encoding="utf-8") as logf:
                         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -557,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n=== Summary ===")
         for it in items:
             for t in args.temperatures:
-                p = it.run_dir / f"eval_t{format_temp(t)}" / "summary.json"
+                p = eval_folder(it, t, args.limit) / "summary.json"
                 if p.is_file():
                     s = json.loads(p.read_text(encoding="utf-8"))
                     headline = s.get("mean", s.get("avg10", s.get("avg11")))

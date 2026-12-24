@@ -18,6 +18,10 @@ Script tự nhận diện cả 3 cấu trúc lưu checkpoint phổ biến (tự 
 2. `<run_dir>/global_step_*/` (tự động chọn step cao nhất có đủ `config.json` và trọng số).
 3. Thư mục Hugging Face trực tiếp chứa `config.json` và `model*.safetensors` hoặc `pytorch_model*.bin`.
 
+### Checkpoint train bằng nhiều GPU
+
+`src/train.py` bản cũ ghi tên class của FSDP2 vào `config.json` (`FSDPQwen2ForCausalLM`) khi train từ 2 GPU trở lên, nên vLLM báo `Cannot find model module`. `eval/vllm_dp.py` giờ tự dùng đúng tên khi load, **không cần train lại và không sửa checkpoint**. Các script `sweep_*.sh` cũng được sửa theo: chạy lại đúng lệnh cũ, checkpoint đã có sẽ chỉ được eval.
+
 ---
 
 ## 2. Chuẩn bị trước khi chạy trên server
@@ -73,7 +77,7 @@ GPUS=0,1 WANDB_PROJECT=sft_icml bash eval_baselines.sh \
           outputs/math/deepseek-math-7b-instruct/dft_lr5e-5_s2
 ```
 
-> Prompt tự động nhận diện: nếu đường dẫn hoặc `args.json` chứa `deepseek` thì dùng `deepseek-math`, còn lại dùng `qwen-boxed`. Có thể ép thủ công bằng `--prompt qwen-boxed` hoặc `--prompt deepseek-math`.
+> Prompt tự động nhận diện: nếu đường dẫn hoặc `args.json` chứa `deepseek` thì dùng `deepseek-math`, `chat` hoặc Qwen thì dùng `qwen-boxed`. Model khác (ví dụ Llama) sẽ báo lỗi thay vì đoán prompt; các checkpoint còn lại vẫn chạy tiếp. Có thể ép thủ công bằng `--prompt qwen-boxed` hoặc `--prompt deepseek-math`.
 
 #### B. Đánh giá Code (HumanEval+, MBPP+, LiveCodeBench v5/v6)
 
@@ -103,7 +107,7 @@ GPUS=0,1,2,3 TASK=medical ROOTS="outputs/medical" WANDB_PROJECT=sft_icml bash ev
 | `--methods sft dft prift_mass` | Chỉ đánh giá các phương pháp được liệt kê |
 | `--include "Qwen3"` / `--exclude "s0"` | Lọc tên run theo biểu thức chính quy |
 | `--eval-root <dir>` | Lưu kết quả `eval_t*/` sang thư mục riêng thay vì ghi vào thư mục checkpoint |
-| `--limit 20` | Chạy smoke test nhanh trên `20` bài mỗi tập |
+| `--limit 20` | Smoke test nhanh trên `20` bài mỗi tập; lưu riêng ở `smoke20_eval_t<T>/`, không đẩy lên W&B và không bị tính là đã eval xong |
 | `--force` | Chạy lại eval dù đã có `eval_t*/summary.json` |
 | `--force-wandb` | Đẩy lại lên W&B các `summary.json` đã có sẵn (không chạy lại eval) |
 | `--wandb-entity <team>` | Chỉ định team/entity trên W&B nếu cần |

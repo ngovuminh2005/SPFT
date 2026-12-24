@@ -185,7 +185,10 @@ def main():
     state = get_model_state_dict(model, options=StateDictOptions(full_state_dict=True, cpu_offload=True))
     if rank == 0:
         partial = f"{args.output_dir}/ckpt.partial"  # renamed when complete, so an interrupted save is never evaluated
+        architectures = model.config.architectures
         model.save_pretrained(partial, state_dict=state)
+        model.config.architectures = architectures  # save_pretrained wrote FSDP's class name (FSDPQwen2ForCausalLM)
+        model.config.save_pretrained(partial)
         tokenizer.save_pretrained(partial)
         os.rename(partial, f"{args.output_dir}/ckpt")
         if wandb:

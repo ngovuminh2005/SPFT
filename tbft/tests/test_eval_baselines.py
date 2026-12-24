@@ -1,13 +1,17 @@
 """CPU unit tests for eval_baselines.py (checkpoint discovery, prompt inference, and W&B logging)."""
 import json
+import os
+import subprocess
 import sys
 import types
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+TBFT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(TBFT), str(TBFT / "eval")]
 import eval_baselines as eb  # noqa: E402
+from vllm_dp import architecture_override  # noqa: E402
 
 
 def _make_hf_dir(path: Path, model_type: str = "qwen2") -> Path:
@@ -44,8 +48,7 @@ def test_discover_layouts_and_baselines_filter(tmp_path: Path):
     # --baselines-only filters out tbft
     args = eb.parse_args(["--task", "math", "--roots", str(tmp_path), "--baselines-only"])
     filtered = eb.filter_items(items, args)
-    assert [it.method for it in filtered] == sorted([it.method for it in filtered]) or len(filtered) == 3
-    assert all(it.method != "tbft" for it in filtered)
+    assert sorted(it.method for it in filtered) == ["dft", "prift_mass", "sft"]
 
 
 def test_flatten_summary_matches_wandb_utils_schema(tmp_path: Path):
@@ -109,3 +112,51 @@ def test_upload_to_wandb_reuses_and_creates_id(tmp_path: Path, monkeypatch: pyte
     eb.upload_to_wandb("sft_icml", None, item, eval_dir, "math", [])
     kw2, _ = logged[-1]
     assert kw2["id"] == "train999" and kw2["config"] is None
+
+
+def _item(tmp_path: Path, prompt_format: str | None, model: str) -> eb.CheckpointItem:
+    args = {"prompt_format": prompt_format} if prompt_format else {}
+    return eb.CheckpointItem(tmp_path, tmp_path / "ckpt", "math/m/run", "sft", model, args)
+
+
+def test_math_prompt_is_never_guessed(tmp_path: Path):
+    assert eb.infer_math_prompt(_item(tmp_path, "chat", "Qwen/Qwen3-8B-Base"), None) == "qwen-boxed"
+    assert eb.infer_math_prompt(_item(tmp_path, None, "Qwen/Qwen2.5-Math-7B"), None) == "qwen-boxed"
+    assert eb.infer_math_prompt(_item(tmp_path, "deepseek", "local/model"), None) == "deepseek-math"
+    llama = _item(tmp_path, "llama", "meta-llama/Llama-3.2-3B")
+    with pytest.raises(ValueError, match="--prompt"):
+        eb.infer_math_prompt(llama, None)
+    assert eb.infer_math_prompt(llama, "qwen-boxed") == "qwen-boxed"
+
+
+@pytest.mark.parametrize("name", ["Qwen2ForCausalLM", "Qwen3ForCausalLM", "LlamaForCausalLM"])
+def test_multi_gpu_checkpoints_get_the_real_architecture(tmp_path: Path, name: str):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"architectures": [f"FSDP{name}"]}), encoding="utf-8")
+    before = config.read_text(encoding="utf-8")
+    assert architecture_override(str(tmp_path)) == {"hf_overrides": {"architectures": [name]}}
+    assert config.read_text(encoding="utf-8") == before
+    config.write_text(json.dumps({"architectures": [name]}), encoding="utf-8")
+    assert architecture_override(str(tmp_path)) == {}
+    assert architecture_override("Qwen/Qwen3-8B-Base") == {}
+
+
+def test_smoke_tests_do_not_pass_for_results(tmp_path: Path):
+    args = eb.parse_args(["--limit", "20", "--wandb-project", "sft_icml"])
+    item = _item(tmp_path, "chat", "Qwen/Qwen3-8B-Base")
+    assert args.wandb_project == ""
+    assert eb.eval_folder(item, 1.0, args.limit).name == "smoke20_eval_t1.0"
+    assert eb.eval_folder(item, 1.0, None).name == "eval_t1.0"
+    assert eb.eval_folder(item, 0.3, None).name == "eval_t0.3"
+
+
+@pytest.mark.parametrize("project, shown", [(None, "WANDB:sft_icml"), ("", "SKIP_WB"), ("other", "WANDB:other")])
+def test_wrapper_dry_run_and_wandb_switch(tmp_path: Path, project: str | None, shown: str):
+    run = tmp_path / "Qwen3-8B-Base" / "sft_lr5e-5_s2"
+    _make_hf_dir(run / "ckpt")
+    env = {k: v for k, v in os.environ.items() if k != "WANDB_PROJECT"} | {"ROOTS": str(tmp_path)}
+    if project is not None:
+        env["WANDB_PROJECT"] = project
+    out = subprocess.run(["bash", str(TBFT / "eval_baselines.sh"), "--dry-run"], env=env, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert shown in out.stdout and f"--output_dir {run}/eval_t1.0 --prompt qwen-boxed" in out.stdout
