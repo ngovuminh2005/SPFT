@@ -1,0 +1,111 @@
+"""CPU unit tests for eval_baselines.py (checkpoint discovery, prompt inference, and W&B logging)."""
+import json
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import eval_baselines as eb  # noqa: E402
+
+
+def _make_hf_dir(path: Path, model_type: str = "qwen2") -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "config.json").write_text(json.dumps({"model_type": model_type}), encoding="utf-8")
+    (path / "model.safetensors").write_bytes(b"stub")
+    return path
+
+
+def test_discover_layouts_and_baselines_filter(tmp_path: Path):
+    # Layout 1: <run>/ckpt (baseline + tbft + interrupted ckpt.partial)
+    _make_hf_dir(tmp_path / "Qwen3-8B-Base" / "sft_lr5e-5_s2" / "ckpt")
+    (tmp_path / "Qwen3-8B-Base" / "sft_lr5e-5_s2" / "args.json").write_text(
+        json.dumps({"method": "sft", "model": "Qwen/Qwen3-8B-Base", "prompt_format": "chat"}), encoding="utf-8"
+    )
+    _make_hf_dir(tmp_path / "Qwen3-8B-Base" / "tbft_lr5e-5_b0.1_s2" / "ckpt")
+    _make_hf_dir(tmp_path / "Qwen3-8B-Base" / "dft_interrupted" / "ckpt.partial")
+
+    # Layout 2: <run>/global_step_* (picks latest step only)
+    _make_hf_dir(tmp_path / "Qwen2.5-Math-7B" / "dft_s2" / "global_step_100")
+    _make_hf_dir(tmp_path / "Qwen2.5-Math-7B" / "dft_s2" / "global_step_390")
+
+    # Layout 3: direct HF directory
+    _make_hf_dir(tmp_path / "deepseek-math-7b-instruct" / "prift_mass_s2")
+
+    items = eb.discover_checkpoints([tmp_path], task="math")
+    assert len(items) == 4
+    by_method = {it.method: it for it in items}
+    assert set(by_method) == {"sft", "tbft", "dft", "prift_mass"}
+    assert by_method["dft"].ckpt_dir.name == "global_step_390"
+    assert eb.infer_math_prompt(by_method["prift_mass"], None) == "deepseek-math"
+    assert eb.infer_math_prompt(by_method["sft"], None) == "qwen-boxed"
+
+    # --baselines-only filters out tbft
+    args = eb.parse_args(["--task", "math", "--roots", str(tmp_path), "--baselines-only"])
+    filtered = eb.filter_items(items, args)
+    assert [it.method for it in filtered] == sorted([it.method for it in filtered]) or len(filtered) == 3
+    assert all(it.method != "tbft" for it in filtered)
+
+
+def test_flatten_summary_matches_wandb_utils_schema(tmp_path: Path):
+    summary = {
+        "model": "/some/ckpt",
+        "temperature": 1.0,
+        "n": 16,
+        "math_oai": {"avg": 50.0, "pass": 80.0},
+        "mean": {"avg": 33.5, "pass": 60.2},
+    }
+    metrics = eb.flatten_summary_metrics(summary, tmp_path / "eval_t1.0")
+    assert metrics == {
+        "eval_t1.0/math_oai_avg@16": 50.0,
+        "eval_t1.0/math_oai_pass@16": 80.0,
+        "eval_t1.0/mean_avg@16": 33.5,
+        "eval_t1.0/mean_pass@16": 60.2,
+    }
+
+
+def test_upload_to_wandb_reuses_and_creates_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    logged = []
+
+    class FakeRun:
+        def __init__(self, kwargs):
+            self.kwargs = kwargs
+            self.summary = {}
+
+        def log(self, data):
+            logged.append((self.kwargs, dict(data)))
+
+        def finish(self):
+            pass
+
+    fake_wandb = types.SimpleNamespace(
+        util=types.SimpleNamespace(generate_id=lambda: "gen12345"),
+        init=lambda **kw: FakeRun(kw),
+    )
+    monkeypatch.setitem(sys.modules, "wandb", fake_wandb)
+    monkeypatch.setenv("WANDB_API_KEY", "dummy-key")
+
+    run_dir = tmp_path / "sft_lr5e-5_s2"
+    ckpt = _make_hf_dir(run_dir / "ckpt")
+    eval_dir = run_dir / "eval_t1.0"
+    eval_dir.mkdir(parents=True)
+    (eval_dir / "summary.json").write_text(
+        json.dumps({"model": str(ckpt), "temperature": 1.0, "n": 16, "mean": {"avg": 41.2, "pass": 70.0}}),
+        encoding="utf-8",
+    )
+    item = eb.CheckpointItem(run_dir, ckpt, "math/Qwen/sft_lr5e-5_s2", "sft", "Qwen/Qwen3-8B-Base", {"lr": 5e-5})
+
+    # 1. No wandb_id.txt -> creates new ID with full config
+    eb.upload_to_wandb("sft_icml", None, item, eval_dir, "math", ["extra"])
+    assert (run_dir / "wandb_id.txt").read_text(encoding="utf-8").strip() == "gen12345"
+    assert (eval_dir / ".wandb_uploaded").is_file()
+    kw1, data1 = logged[-1]
+    assert kw1["id"] == "gen12345" and kw1["config"]["method"] == "sft"
+    assert data1["eval_t1.0/mean_avg@16"] == 41.2
+
+    # 2. Existing wandb_id.txt -> resumes existing training run with config=None
+    (run_dir / "wandb_id.txt").write_text("train999", encoding="utf-8")
+    eb.upload_to_wandb("sft_icml", None, item, eval_dir, "math", [])
+    kw2, _ = logged[-1]
+    assert kw2["id"] == "train999" and kw2["config"] is None

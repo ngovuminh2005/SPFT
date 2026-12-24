@@ -76,3 +76,13 @@ tbft/outputs/math/<model>/<run>/
 
 It contains the checkpoint (about 16 GB), the logs and the scores (`eval_t0.3/summary.json`). On wandb, the scores are under
 `eval_t0.3/...`.
+
+## 6. Evaluate already-trained baseline checkpoints (and log to wandb)
+
+To evaluate existing baseline checkpoints without retraining and upload all scores to wandb (reusing `wandb_id.txt` if present, or creating a new run), see [`tbft/EVAL_BASELINES.md`](tbft/EVAL_BASELINES.md):
+
+```bash
+cd tbft
+ROOTS="outputs/math" bash eval_baselines.sh --dry-run
+GPUS=0,1,2,3 WANDB_PROJECT=sft_icml bash eval_baselines.sh
+```
